@@ -2655,7 +2655,8 @@ COLLECTION_FIELDS = ["quantity", "foil", "location", "date_acquired", "price_pai
 # rename_deck() logs nothing — a rename relabels, no copy moved.
 # ------------------------------------------------------------------
 MOVE_REASONS = ("deck_edit", "apply", "reconcile", "dismantle", "collection_edit",
-                "import", "deck_delete", "purchase", "build", "binder")
+                "import", "deck_delete", "purchase", "build", "binder",
+                "binder_out")
 
 
 def _loc(value):

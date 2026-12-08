@@ -473,6 +473,7 @@ MOVE_REASON_LABELS = {
     "dismantle": "dismantle", "collection_edit": "collection edit", "import": "order import",
     "prune": "pruned", "deck_delete": "deck deleted", "purchase": "purchase",
     "build": "built the deck", "binder": "moved to the binder",
+    "binder_out": "taken out of the binder",
 }
 
 

@@ -1153,7 +1153,7 @@ The **Binder** (Edit → Binder, `pages/12_Binder.py`) is a storage Location,
 (`Box`, `Lands`, no Location) that should go in it. Rules, in
 `dashboard_lib/binder.py`; a card is listed if it passes **any** one:
 
-- **Value** — the copy is worth at least the minimum (default $2). A foil copy
+- **Value** — the copy is worth at least the minimum (default $1.50). A foil copy
   is judged on its foil price, a non-foil on the non-foil price.
 - **Reserved List** and **Game changer** — whatever the price; each can be
   switched off.
@@ -1164,6 +1164,11 @@ dismissed has an Undo). Locations you untick in the settings aren't scanned.
 There's no scoring and no price history: a card that "went up" simply meets
 the minimum at the last Card Data refresh, so the page shows the price date
 and warns when it's over two weeks old.
+
+**Take out of the binder** (lower on the same page) is the reverse: binder
+cards worth less than the take-out value (default $1) that pass no rule, so
+Reserved List and game changer cards stay. Unpriced cards and basic lands are
+never listed. Ticked rows move to `Lands` (lands) or `Box`.
 
 Rows start unticked; tick what you want (**Select all** skips lots a deck has
 planned) and **Move selected to Binder**. Moves go through `writes.move_lot`,

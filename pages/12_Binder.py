@@ -1,5 +1,6 @@
 """
-Binder page — stored cards that belong in the binder (docs/archive/BINDER_PLAN.md
+Binder page — stored cards that belong in the binder, and binder cards to
+take out (docs/archive/BINDER_PLAN.md
 Phase 3).
 
 Lists the lots in storage (Box, Lands, no Location, any other non-deck
@@ -8,7 +9,7 @@ the minimum value (finish-aware: a foil copy uses its foil price), on the
 Reserved List, or a game changer. The rules live in dashboard_lib/binder.py;
 this page only shows them and acts on the ticked rows.
 
-- Settings (expander): minimum value, the two rule switches, which storage
+- Settings (expander): minimum value, take-out value, the two rule switches, which storage
   Locations to scan, the binder's Location name and capacity. Saved through
   binder.save_settings(), which validates first (a deck name is refused).
 - Price date: the oldest price among the scanned lots. Prices only change
@@ -26,6 +27,10 @@ this page only shows them and acts on the ticked rows.
   rest behind as its own lot; a move merges into a matching Binder lot.
 - Not for binder: dismisses the ticked rows' cards (every printing) for
   good; "Show dismissed" lists them with an Undo.
+- Take out of the binder: binder lots priced below the take-out value that
+  pass no rule. Same tick / Select all / planned_for behaviour; each moves to
+  writes.default_dest_for() (Lands for a land, otherwise Box) with
+  reason="binder_out".
 """
 import sys
 import os
@@ -44,6 +49,8 @@ from dashboard_lib import card_view as cv
 STALE_PRICE_DAYS = 14
 # Session flag: True after Select all, False after Clear / a move / a dismiss.
 SELECT_ALL_KEY = "binder_select_all_on"
+# The same for the take-out table.
+OUT_SELECT_ALL_KEY = "binder_out_select_all_on"
 
 cv.setup_page("Binder · MTG Dashboard", "📒")
 
@@ -53,12 +60,13 @@ conn = db.get_connection()
 st.title("📒 Binder")
 cv.how_it_works(
     "Stored cards that belong in the binder: worth at least the minimum value, on the Reserved "
-    "List, or a game changer.",
+    "List, or a game changer — plus the cheap cards in the binder you could take out.",
     "Only storage is scanned — a copy sleeved in a deck is never listed, and neither are basic "
     "lands or copies already in the binder. A foil copy is judged on its foil price. Prices come "
     "from the last **Card Data** refresh (Card Database page), so a card that went up in value "
     "shows here once the prices are refreshed. Moving a row uses the same move as everywhere "
-    "else, so it shows in Card Lookup's History.",
+    "else, so it shows in Card Lookup's History. **Take out of the binder** lists binder cards below "
+    "the take-out value that aren't on the Reserved List or game changers.",
 )
 db.refresh_data_button()
 
@@ -76,6 +84,10 @@ with st.expander("⚙️ Binder settings"):
             "Minimum value ($)", min_value=0.0, step=0.5, format="%.2f",
             value=float(settings.min_value), key="binder_set_min_value",
             help="A copy worth at least this much qualifies. A foil copy uses its foil price.")
+        remove_below = c1.number_input(
+            "Take out below ($)", min_value=0.0, step=0.5, format="%.2f",
+            value=float(settings.remove_below), key="binder_set_remove_below",
+            help="A binder copy worth less than this is listed to take out, unless a rule below keeps it.")
         rule_reserved = c1.toggle("Reserved List cards always qualify",
                                   value=settings.rule_reserved, key="binder_set_rule_reserved")
         rule_gc = c1.toggle("Game changers always qualify",
@@ -105,6 +117,7 @@ with st.expander("⚙️ Binder settings"):
             location=location, capacity=int(capacity), min_value=float(min_value),
             rule_reserved=rule_reserved, rule_game_changer=rule_gc,
             skip_locations=tuple(kept + [p for p, on in ticked.items() if not on]),
+            remove_below=float(remove_below),
         )
         try:
             binder.save_settings(conn, new)
@@ -141,6 +154,7 @@ except StreamlitPageNotFoundError:
 # ------------------------------------------------------------------
 # Candidates
 # ------------------------------------------------------------------
+st.subheader("Add to the binder")
 # The filter row: one tickbox per storage Location in the list, plus Decks
 # (off by default: a copy in a deck is only listed when you ask). The Decks
 # box is drawn first because it decides what the list holds.
@@ -322,3 +336,89 @@ if st.toggle(f"Show dismissed ({len(dismissed)})", key="binder_show_dismissed", 
         if undo_col.button("Undo", key=f"binder_undo_{d['card_key']}"):
             w.undo_binder_dismissal(conn, d["card_key"])
             cv.finish_edit({"message": f"{d['name']} is back on the binder list."})
+
+
+# ------------------------------------------------------------------
+# Take out
+# ------------------------------------------------------------------
+st.subheader("Take out of the binder")
+removals = binder.binder_removals(conn, settings)
+
+if removals.empty:
+    st.info(f"Nothing to take out — no card in {settings.location} is under "
+            f"${settings.remove_below:.2f} without a rule keeping it.")
+else:
+    def _set_out_select_all(value):
+        st.session_state[OUT_SELECT_ALL_KEY] = value
+
+    out_all = st.session_state.get(OUT_SELECT_ALL_KEY, False)
+    sel_col, clear_col, _ = st.columns([1, 1, 4])
+    sel_col.button("☑️ Select all", key="binder_out_select_all", width="stretch",
+                   on_click=_set_out_select_all, args=(True,),
+                   help="Tick every row. ⚠ rows (planned for a deck) stay unticked.")
+    clear_col.button("⬜ Clear", key="binder_out_select_none", width="stretch",
+                     on_click=_set_out_select_all, args=(False,), help="Untick every row.")
+
+    out_art = {r[0]: r[1] for r in conn.execute(
+        "SELECT scryfall_id, image_uri FROM cards WHERE scryfall_id IN (%s)"
+        % ",".join("?" * len(removals)), tuple(removals["scryfall_id"])).fetchall()}
+    out_rows = [{
+        "collection_id": int(r["collection_id"]),
+        "Move": out_all and not r["planned_for"],
+        "Art": out_art.get(r["scryfall_id"]),
+        "Card": r["name"],
+        "Set": f"{(r['set_code'] or '').upper()} #{r['collector_number'] or ''}".strip(),
+        "Foil": bool(r["foil"]),
+        "Qty": int(r["quantity"]),
+        "To move": int(r["quantity"]),
+        "Value": float(r["copy_value"]),
+        "Goes to": w.default_dest_for(conn, r["scryfall_id"]),
+        "Planned for": f"⚠ {r['planned_for']}" if r["planned_for"] else "",
+    } for _, r in removals.iterrows()]
+
+    st.caption(f"{len(removals)} lot(s), {int(removals['quantity'].sum())} copies under "
+               f"${settings.remove_below:.2f}.")
+    out_edited = st.data_editor(
+        pd.DataFrame(out_rows),
+        column_config={
+            "Move": st.column_config.CheckboxColumn("Move", width="small"),
+            "Art": st.column_config.ImageColumn("Art", width="small"),
+            "Card": st.column_config.TextColumn("Card", width="medium"),
+            "Set": st.column_config.TextColumn("Set", width="small"),
+            "Foil": st.column_config.CheckboxColumn("Foil", width="small"),
+            "Qty": st.column_config.NumberColumn("Qty", width="small"),
+            "To move": st.column_config.NumberColumn("To move", min_value=1, step=1),
+            "Value": st.column_config.NumberColumn("Value", format="$%.2f", width="small"),
+            "Goes to": st.column_config.TextColumn("Goes to", width="small"),
+            "Planned for": st.column_config.TextColumn(
+                "Planned for", help="A deck has promised itself this copy from the binder."),
+        },
+        column_order=["Move", "Art", "Card", "Set", "Foil", "Qty", "To move", "Value", "Goes to",
+                      "Planned for"],
+        disabled=["Art", "Card", "Set", "Foil", "Qty", "Value", "Goes to", "Planned for"],
+        hide_index=True, width="stretch",
+        key=f"binder_out_table_{out_all}_{hash(tuple(r['collection_id'] for r in out_rows))}",
+    )
+
+    out_picked = out_edited[out_edited["Move"]].copy()
+    out_picked["copies"] = [max(1, min(int(n) if pd.notna(n) else qty, qty))
+                            for n, qty in zip(out_picked["To move"], out_picked["Qty"])]
+    taking = int(out_picked["copies"].sum())
+    if st.button(f"📤 Take out {taking} cop{'y' if taking == 1 else 'ies'}" if taking
+                 else "📤 Take out (tick rows first)",
+                 type="primary", disabled=not taking, key="binder_take_out"):
+        st.session_state[OUT_SELECT_ALL_KEY] = False
+        moves, errors = [], []
+        for _, r in out_picked.iterrows():
+            try:
+                w.move_lot(conn, int(r["collection_id"]), r["Goes to"],
+                           quantity=int(r["copies"]), reason="binder_out")
+            except ValueError as e:
+                errors.append(f"{r['Card']}: {e}")
+                continue
+            moves.append({"card": r["Card"], "quantity": int(r["copies"]),
+                          "from": settings.location, "to": r["Goes to"]})
+        loaders.load_location_options.clear()
+        total = sum(m["quantity"] for m in moves)
+        cv.finish_edit({"message": f"Took {total} cop{'y' if total == 1 else 'ies'} out of {settings.location}.",
+                        "moves": moves, "errors": errors})

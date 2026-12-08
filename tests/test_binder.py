@@ -50,7 +50,7 @@ def _deck(conn, name):
 # ---------------------------------------------------------------- settings
 def test_settings_defaults(conn):
     s = binder.binder_settings(conn)
-    assert s == binder.BinderSettings("Binder", 720, 2.0, True, True, ())
+    assert s == binder.BinderSettings("Binder", 720, 1.5, True, True, ())
 
 
 def test_settings_round_trip(conn):
@@ -125,11 +125,11 @@ def test_blank_lot_is_not_a_copy(conn, card, raw_lot):
 
 # ---------------------------------------------------------------- rules
 def test_value_rule_uses_the_minimum(conn, card, lot):
-    lot(card("Cheap", price=1.99))
-    lot(card("Exactly Two", price=2.00))
+    lot(card("Cheap", price=1.49))
+    lot(card("Exactly Minimum", price=1.50))
     df = binder.binder_candidates(conn)
-    assert list(df["name"]) == ["Exactly Two"]
-    assert df.loc[0, "reasons"] == ["$2.00"]
+    assert list(df["name"]) == ["Exactly Minimum"]
+    assert df.loc[0, "reasons"] == ["$1.50"]
 
 
 def test_foil_lot_uses_foil_price_and_falls_back(conn, card, lot):
@@ -324,3 +324,24 @@ def test_deck_lots_listed_only_when_asked(conn, card, lot):
     lot(card("Gem", price=5, number="2"), location="Box")
     assert _names(conn) == ["Gem"]
     assert list(binder.binder_candidates(conn, include_decks=True)["name"]) == ["Dystopia", "Gem"]
+
+
+# ---------------------------------------------------------------- take out
+def test_removals_are_cheap_binder_lots_no_rule_keeps(conn, card, lot):
+    lot(card("Bulk", price=0.25), location="Binder")
+    lot(card("Exactly One", price=1.00), location="Binder")
+    lot(card("Cheap Reserved", price=0.25, reserved=1), location="Binder")
+    lot(card("Cheap Changer", price=0.25, gc=1), location="Binder")
+    lot(card("Unpriced"), location="Binder")
+    lot(card("Forest", price=0.10, basic=1), location="Binder")
+    lot(card("Boxed Bulk", price=0.25), location="Box")
+    lot(card("Shiny", price=0.25, foil_price=9.0), location="Binder", foil=1)
+    assert list(binder.binder_removals(conn)["name"]) == ["Bulk"]
+    off = binder.BinderSettings(rule_reserved=False, rule_game_changer=False)
+    assert list(binder.binder_removals(conn, off)["name"]) == ["Bulk", "Cheap Changer", "Cheap Reserved"]
+
+
+def test_removal_value_is_saved_and_validated(conn):
+    binder.save_settings(conn, binder.BinderSettings(remove_below=0.5))
+    assert binder.binder_settings(conn).remove_below == 0.5
+    assert binder.validate_settings(conn, binder.BinderSettings(remove_below=-1))

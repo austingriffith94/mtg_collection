@@ -1,6 +1,6 @@
 """
-Binder candidates: stored cards that belong in the binder
-(docs/archive/BINDER_PLAN.md Phase 2). Reads only; the moves and dismissals go
+Binder candidates: stored cards that belong in the binder, and binder cards
+that no longer do (docs/archive/BINDER_PLAN.md Phase 2). Reads only; the moves and dismissals go
 through writes.py (move_lot, dismiss_binder_card, set_setting).
 
 Which lots are looked at ("storage"):
@@ -25,6 +25,13 @@ Nothing else is a rule: foil, showcase, rarity count only through the price.
 There is no scoring and no price history; a card "went up" only in the
 sense that its current price now meets the minimum.
 
+The other direction (binder_removals): a lot AT the binder Location is listed
+to take out when its copy value is below binder.remove_below AND it passes no
+rule above, so Reserved List and game changer cards stay (while their rules are
+on). A card with no price is never listed (unknown isn't cheap), nor are basic
+lands. The gap between remove_below and min_value keeps a card whose price
+hovers around one number from bouncing in and out.
+
 A new rule is one function in RULES (row, settings) -> label or None, plus a
 settings key if it can be switched off.
 """
@@ -40,10 +47,11 @@ from . import writes as w
 DEFAULTS = {
     "binder.location": "Binder",
     "binder.capacity": "720",
-    "binder.min_value": "2.00",
+    "binder.min_value": "1.50",
     "binder.rule_reserved": "1",
     "binder.rule_game_changer": "1",
     "binder.skip_locations": "[]",
+    "binder.remove_below": "1.00",
 }
 
 
@@ -51,10 +59,11 @@ DEFAULTS = {
 class BinderSettings:
     location: str = "Binder"
     capacity: int = 720
-    min_value: float = 2.0
+    min_value: float = 1.5
     rule_reserved: bool = True
     rule_game_changer: bool = True
     skip_locations: tuple = field(default_factory=tuple)
+    remove_below: float = 1.0
 
 
 def _parse(raw, cast, default):
@@ -86,13 +95,14 @@ def binder_settings(conn):
         rule_reserved=get("binder.rule_reserved") not in ("0", "false", "False", ""),
         rule_game_changer=get("binder.rule_game_changer") not in ("0", "false", "False", ""),
         skip_locations=_parse_list(get("binder.skip_locations")),
+        remove_below=_parse(get("binder.remove_below"), float, DEFAULTS["binder.remove_below"]),
     )
 
 
 def validate_settings(conn, settings):
     """Problems with `settings` as a list of messages (empty = fine): the
     binder Location must be named and can't be a deck (matched ignoring case
-    and spaces, like every storage Location), the minimum value is 0 or
+    and spaces, like every storage Location), both dollar values are 0 or
     more and the capacity 1 or more."""
     errors = []
     location = (settings.location or "").strip()
@@ -102,6 +112,8 @@ def validate_settings(conn, settings):
         errors.append(f"“{location}” is a deck, not a storage Location.")
     if settings.min_value is None or settings.min_value < 0:
         errors.append("The minimum value can't be negative.")
+    if settings.remove_below is None or settings.remove_below < 0:
+        errors.append("The take-out value can't be negative.")
     if settings.capacity is None or settings.capacity < 1:
         errors.append("The capacity must be at least 1.")
     return errors
@@ -119,6 +131,7 @@ def save_settings(conn, settings):
     w.set_setting(conn, "binder.rule_reserved", int(bool(settings.rule_reserved)))
     w.set_setting(conn, "binder.rule_game_changer", int(bool(settings.rule_game_changer)))
     w.set_setting(conn, "binder.skip_locations", json.dumps(list(settings.skip_locations)))
+    w.set_setting(conn, "binder.remove_below", f"{float(settings.remove_below):.2f}")
 
 
 def copy_value_sql(col="col", card="c"):
@@ -264,10 +277,7 @@ def binder_candidates(conn, settings=None, include_decks=False):
     claims = _planned_claims(conn)
     for lot in lots:
         lot["already_in_binder"] = in_binder.get(lot["card_key"], 0)
-        decks = sorted({deck for key, location, deck in claims
-                        if key == lot["card_key"] and q.same_location(location, lot["location"])},
-                       key=str.casefold)
-        lot["planned_for"] = ", ".join(decks) or None
+        lot["planned_for"] = _planned_for(claims, lot)
 
     df = pd.DataFrame(lots)[CANDIDATE_COLUMNS]
     df["foil"] = df["foil"].astype(bool)
@@ -275,6 +285,42 @@ def binder_candidates(conn, settings=None, include_decks=False):
                          key=lambda s: s.str.casefold() if s.name == "name" else s)
             .reset_index(drop=True))
     # pandas turns a None among strings into NaN; keep "no plan" as None.
+    df["planned_for"] = df["planned_for"].astype(object).where(df["planned_for"].notna(), None)
+    return df
+
+
+def _planned_for(claims, lot):
+    """The deck(s) that promised themselves this lot (", "-joined), or None."""
+    decks = sorted({deck for key, location, deck in claims
+                    if key == lot["card_key"] and q.same_location(location, lot["location"])},
+                   key=str.casefold)
+    return ", ".join(decks) or None
+
+
+REMOVAL_COLUMNS = [
+    "collection_id", "scryfall_id", "name", "set_code", "collector_number",
+    "foil", "quantity", "copy_value", "planned_for",
+]
+
+
+def binder_removals(conn, settings=None):
+    """One row per binder lot worth taking out, cheapest first:
+    REMOVAL_COLUMNS. Priced below settings.remove_below and passing no rule
+    (see the module docstring)."""
+    settings = settings or binder_settings(conn)
+    lots = [lot for lot in _all_lots(conn)
+            if q.same_location(lot["location"], settings.location)
+            and lot["copy_value"] is not None and lot["copy_value"] < settings.remove_below
+            and not any(rule(lot, settings) for rule in RULES)]
+    if not lots:
+        return pd.DataFrame(columns=REMOVAL_COLUMNS)
+    claims = _planned_claims(conn)
+    for lot in lots:
+        lot["card_key"] = card_key(lot["oracle_id"], lot["name"])
+        lot["planned_for"] = _planned_for(claims, lot)
+    df = pd.DataFrame(lots)[REMOVAL_COLUMNS]
+    df["foil"] = df["foil"].astype(bool)
+    df = df.sort_values(["copy_value", "name"]).reset_index(drop=True)
     df["planned_for"] = df["planned_for"].astype(object).where(df["planned_for"].notna(), None)
     return df
 
@@ -331,13 +377,14 @@ def binder_fill(conn, settings=None):
 
 def prices_as_of(conn, settings=None):
     """The oldest price_updated_at (as stored, a date string) among the
-    lots the rules scan (the candidates' scope, skip list included) — how
-    stale the list could be — or None when no scanned lot has a price
+    lots the rules scan (the candidates' scope, skip list included, plus the
+    binder itself for the take-out list) — how stale the lists could be — or None when no scanned lot has a price
     date."""
     settings = settings or binder_settings(conn)
     deck_names = q.deck_name_set(conn)
     dates = [lot["price_updated_at"] for lot in _all_lots(conn)
-             if lot["price_updated_at"] and _in_scope(lot, settings, deck_names)]
+             if lot["price_updated_at"] and (_in_scope(lot, settings, deck_names)
+                                             or q.same_location(lot["location"], settings.location))]
     return min(dates) if dates else None
 
 

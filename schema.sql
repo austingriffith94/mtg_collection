@@ -87,7 +87,7 @@ CREATE UNIQUE INDEX idx_collection_place
 --           pruned, or shrunk)
 --   ''    = the copy exists but had no Location recorded
 -- reason: deck_edit, apply, reconcile, dismantle, collection_edit,
---         import, prune, deck_delete, purchase, build, binder.
+--         import, prune, deck_delete, purchase, build, binder, binder_out.
 -- ------------------------------------------------------------
 CREATE TABLE collection_moves (
     move_id         INTEGER PRIMARY KEY AUTOINCREMENT,

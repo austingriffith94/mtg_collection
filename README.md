@@ -47,7 +47,7 @@ mtg_dashboard/
 │   ├── refresh.py                    # refresh Reserved List/Game Changer/legality/price by ID, then prune the collection (no Streamlit dep)
 │   ├── binder.py                     # Binder candidates: stored cards passing the value / Reserved List / Game changer rules, binder.* settings (no Streamlit dep)
 │   ├── game_form.py                  # Commander Game Tracking form resolution/validation (no Streamlit dep, Prompt Pass 7)
-│   ├── db.py                         # cached connection + "no DB yet" guard
+│   ├── db.py                         # per-session cached connection + "no DB yet" guard
 │   ├── loaders.py                    # st.cache_data-wrapped versions of queries.py
 │   ├── card_view.py                  # shared table/grid browser + filter UI
 │   ├── goldfish.py                   # Goldfish deck payload, cost/mana parsing and page wrapper (custom component; JS/CSS in components/)
@@ -302,8 +302,10 @@ jump to the same deck's other views.
     per-deck assignments).
   - **Card Tags** — bulk-edit a whole deck's mainboard tags for any
     tag_type in one table (create new tag types on the fly, e.g. Rule 0
-    categories). There's no deck-level tags feature — use the Deck Info
-    tab's description/tutors fields for anything deck-wide instead.
+    categories). Each card's tags are picked from the labels listed under
+    **Labels and definitions**, so add a new label there first. There's no
+    deck-level tags feature — use the Deck Info tab's description/tutors
+    fields for anything deck-wide instead.
     The tab also has **Suggest tags**, which asks the Advisor's model (Gemini
     by default) to propose tags for one layer from each card's type line and
     oracle text. Proposals open in a pop-up review table and nothing is

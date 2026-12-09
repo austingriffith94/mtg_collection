@@ -504,13 +504,24 @@ def _render_add_label(conn, deck_id, tag_type, labels):
     menu = [label for label in tag_vocab.FUNCTION_MENU if label.casefold() not in have] \
         if tag_type == tag_vocab.FUNCTION_LAYER else []
     label_col, text_col = st.columns([1, 2])
-    new_label = label_col.selectbox("Add a label", menu, index=None, accept_new_options=True,
-                                    placeholder="Pick or type a label", key=f"tag_vocab_{deck_id}_{tag_type}_add")
+    # Only the function layer has suggestions, and it runs out of them once all
+    # are added. A dropdown with nothing in it just says "No results".
+    key = f"tag_vocab_{deck_id}_{tag_type}_add"
+    if menu:
+        new_label = label_col.selectbox("Add a label", menu, index=None, accept_new_options=True,
+                                        placeholder="Pick or type a label", key=key)
+    else:
+        new_label = label_col.text_input("Add a label", placeholder="Type a label", key=f"{key}_typed").strip()
     text = text_col.text_input("Its definition", key=f"tag_vocab_{deck_id}_{tag_type}_add_text",
                                placeholder="Blank uses the built-in definition, if it has one")
-    if st.button("➕ Add label", key=f"tag_vocab_{deck_id}_{tag_type}_add_btn", disabled=not new_label):
-        writes.set_tag_vocab_label(conn, deck_id, tag_type, new_label, text)
-        cv.finish_edit({"message": f"Added {new_label.strip()} to this deck's {tag_type} labels."})
+    # Never disabled: a text box only registers on Enter or blur, so a greyed
+    # button would swallow the click that follows typing a label.
+    if st.button("➕ Add label", key=f"tag_vocab_{deck_id}_{tag_type}_add_btn"):
+        if not (new_label or "").strip():
+            st.warning("Enter a label first.")
+        else:
+            writes.set_tag_vocab_label(conn, deck_id, tag_type, new_label, text)
+            cv.finish_edit({"message": f"Added {new_label.strip()} to this deck's {tag_type} labels."})
 
 
 def _render_vocabulary(conn, deck_id, tag_type):

@@ -8,6 +8,13 @@ secondaryBackgroundColor = "#1B1F27"
 font = "sans serif"
 baseRadius = "medium"
 
+[runner]
+# Keep a session's reruns on one thread. When on (Streamlit's default), a click
+# made while the page is still working starts a second thread beside the first,
+# and both query the session's sqlite3 connection at once ("InterfaceError: bad
+# parameter or other API misuse"). See dashboard_lib/db.get_connection().
+fastReruns = false
+
 [server]
 # Serve static/ (next to dashboard.py) at app/static/. Cached card art and
 # deck covers live in static/image_cache/, so image grids link each image by

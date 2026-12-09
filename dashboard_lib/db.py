@@ -18,8 +18,13 @@ def db_exists():
     return os.path.exists(DB_PATH)
 
 
-@st.cache_resource(show_spinner=False)
+@st.cache_resource(show_spinner=False, scope="session")
 def get_connection():
+    """This browser session's connection. Two threads querying one sqlite3
+    connection at once fail at random ("InterfaceError: bad parameter or other
+    API misuse"), so it takes both this per-session scope (each tab runs on
+    its own thread) and runner.fastReruns = false in .streamlit/config.toml
+    (one thread at a time within a tab)."""
     return q.open_connection(DB_PATH)
 
 

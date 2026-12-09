@@ -880,27 +880,31 @@ with tab_cardtags:
             else:
                 tag_panel.render_tag_tools(conn, deck_id, tag_type, existing_types)
                 current_tags = loaders.load_card_tags_by_type(conn, deck_id, tag_type)
-                existing_labels = sorted({label for labels in current_tags.values() for label in labels})
-                if existing_labels:
-                    st.caption(f"Existing **{tag_type}** labels in this deck: " + ", ".join(existing_labels))
-                else:
-                    st.caption(f"No **{tag_type}** tags on any card in this deck yet.")
+                # The picker offers only what the Labels and definitions table
+                # lists, so a new label has to be added there first.
+                options = [v["label"] for v in q.deck_tag_vocabulary(conn, deck_id, tag_type)]
+                # A card can spell a label in another case than the table does,
+                # and a picked value has to match its option exactly.
+                spelling = {label.casefold(): label for label in options}
+                if not options:
+                    st.caption(f"No **{tag_type}** labels yet. Add them under **Labels and definitions** first.")
 
-                cardtags_editor_rows = [
+                cardtags_editor_df = pd.DataFrame([
                     {
                         "scryfall_id": row["scryfall_id"],
                         "Card": row["name"],
-                        "Tags": ", ".join(current_tags.get(row["scryfall_id"], [])),
+                        "Tags": [spelling.get(t.casefold(), t) for t in current_tags.get(row["scryfall_id"], [])],
                     }
                     for _, row in cardtags_library_df.iterrows()
-                ]
-                cardtags_editor_df = pd.DataFrame(cardtags_editor_rows)
+                ])
 
                 cardtags_edited = st.data_editor(
                     cardtags_editor_df,
                     column_config={
                         "Card": st.column_config.TextColumn("Card", disabled=True),
-                        "Tags": st.column_config.TextColumn(f"{tag_type} tags (comma-separated)"),
+                        "Tags": st.column_config.MultiselectColumn(
+                            f"{tag_type} tags", options=options, width="large",
+                            help="The first tag is the card's primary tag."),
                     },
                     column_order=["Card", "Tags"],
                     hide_index=True,
@@ -911,9 +915,9 @@ with tab_cardtags:
                 if st.button("💾 Save tag changes", key=f"editor_{deck_id}_{tag_type}_cardtags_save"):
                     cardtags_edits = {}
                     for _, row in cardtags_edited.iterrows():
+                        # A cleared cell can come back as None rather than [].
                         raw = row["Tags"]
-                        labels = [] if pd.isna(raw) else [x.strip() for x in str(raw).split(",")]
-                        cardtags_edits[row["scryfall_id"]] = labels
+                        cardtags_edits[row["scryfall_id"]] = list(raw) if isinstance(raw, list) else []
                     changed = writes.bulk_set_card_tags(conn, deck_id, tag_type, cardtags_edits)
                     cv.finish_edit({"message": f"Updated {tag_type} tags on {changed} card(s)."})
 

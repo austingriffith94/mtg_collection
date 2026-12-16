@@ -81,3 +81,23 @@ def test_older_database_gains_the_column():
 
 def test_fresh_schema_has_the_column(conn):
     assert "game_changer_category" in {r[1] for r in conn.execute("PRAGMA table_info(cards)")}
+
+
+def test_old_deck_game_changers_view_is_replaced(conn):
+    conn.execute("DROP VIEW deck_game_changers")
+    conn.execute("CREATE VIEW deck_game_changers AS SELECT 1 AS deck_id, 'x' AS card_name, "
+                 "1 AS scryfall_flag, 'Combo' AS custom_tag")
+    q.ensure_schema(conn)
+    assert [r[1] for r in conn.execute("PRAGMA table_info(deck_game_changers)")] == ["deck_id", "card_name", "category"]
+    q.ensure_schema(conn)  # idempotent: a current view is left alone
+
+
+def test_deck_game_changers_lists_flagged_cards_with_labels(conn, add_card):
+    drain, plain = add_card("Mana Drain"), add_card("Counterspell")
+    conn.execute("UPDATE cards SET is_game_changer=1, game_changer_category='advantage' WHERE scryfall_id=?", (drain,))
+    conn.execute("INSERT INTO decks (deck_id, name) VALUES (1, 'D')")
+    for sid in (drain, plain):
+        conn.execute("INSERT INTO deck_cards (deck_id, scryfall_id, quantity) VALUES (1, ?, 1)", (sid,))
+    df = q.deck_game_changers(conn, 1)
+    assert df[["card_name", "category", "category_label"]].values.tolist() == [
+        ["Mana Drain", "advantage", "Resource Advantage"]]

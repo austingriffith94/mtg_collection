@@ -94,81 +94,6 @@ def remove_theme_from_catalog(conn, theme):
     conn.commit()
 
 
-# ------------------------------------------------------------------
-# Game Changer category catalog (Phase 2) — the master list the Card
-# Database's Game Changers dropdown is populated from. Separate from
-# game_changer_tags (the actual per-card assignments); removing a
-# category here does not touch any card's existing assignments.
-# ------------------------------------------------------------------
-def list_game_changer_categories(conn):
-    rows = conn.execute(
-        "SELECT category FROM game_changer_category_catalog ORDER BY category COLLATE NOCASE"
-    ).fetchall()
-    return [r[0] for r in rows]
-
-
-def add_game_changer_category(conn, category):
-    category = (category or "").strip()
-    if not category:
-        return
-    conn.execute("INSERT OR IGNORE INTO game_changer_category_catalog (category) VALUES (?)", (category,))
-    conn.commit()
-
-
-def remove_game_changer_category(conn, category):
-    conn.execute("DELETE FROM game_changer_category_catalog WHERE category=?", (category,))
-    conn.commit()
-
-
-# ------------------------------------------------------------------
-# Game Changer tag assignment — card_name-keyed (matches
-# game_changer_tags' own grain), NOT deck-scoped, unlike card_tags.
-# ------------------------------------------------------------------
-def get_game_changer_tags_map(conn):
-    """{card_name: [category, ...]} for every card currently carrying at
-    least one custom Game Changer category."""
-    rows = conn.execute("SELECT card_name, tag FROM game_changer_tags").fetchall()
-    result = {}
-    for card_name, tag in rows:
-        result.setdefault(card_name, []).append(tag)
-    return result
-
-
-def set_game_changer_tags(conn, card_name, categories):
-    """Replace ALL of one card's Game Changer categories with exactly
-    `categories` (list of strings; pass [] to clear). Also registers any
-    brand-new category in the master catalog, same as get_or_create_tag
-    does for card_tags, so a category typed here immediately shows up in
-    the dropdown too."""
-    conn.execute("DELETE FROM game_changer_tags WHERE card_name=?", (card_name,))
-    seen = set()
-    for raw in categories:
-        label = (raw or "").strip()
-        if not label or label.lower() in seen:
-            continue
-        seen.add(label.lower())
-        conn.execute(
-            "INSERT OR IGNORE INTO game_changer_tags (card_name, tag) VALUES (?,?)",
-            (card_name, label),
-        )
-        add_game_changer_category(conn, label)
-    conn.commit()
-
-
-def bulk_set_game_changer_tags(conn, edits):
-    """edits: {card_name: [category, ...]}. Returns count of cards whose
-    category set actually changed."""
-    before = get_game_changer_tags_map(conn)
-    changed = 0
-    for card_name, categories in edits.items():
-        new_set = {c.strip().lower() for c in categories if c and c.strip()}
-        old_set = {c.strip().lower() for c in before.get(card_name, [])}
-        if new_set != old_set:
-            set_game_changer_tags(conn, card_name, categories)
-            changed += 1
-    return changed
-
-
 # set_card_salt_score() / bulk_set_salt_scores() (Phase 2) were removed
 # in Prompt Pass 5 along with the rest of the EDHREC Salt Score feature —
 # see dashboard_lib/queries.py's CARD_COLUMNS comment and PROJECT_STATE.md
@@ -181,8 +106,7 @@ def bulk_set_game_changer_tags(conn, edits):
 # Mana tag catalog (Prompt Pass 12) — the master list the Card Database's
 # Mana Tags dropdown is populated from. Separate from mana_tags (the actual
 # per-card assignments); removing a tag here does not touch any card's
-# existing assignments. Exact mirror of the Game Changer category catalog
-# functions above.
+# existing assignments.
 # ------------------------------------------------------------------
 def list_mana_tag_catalog(conn):
     rows = conn.execute(
@@ -207,10 +131,8 @@ def remove_mana_tag_from_catalog(conn, tag):
 # ------------------------------------------------------------------
 # Mana tag assignment (Prompt Pass 12) — card_name-keyed (matches
 # mana_tags' own grain), NOT deck-scoped, unlike card_tags. mana_tags has
-# no Scryfall-derived flag the way game_changer_tags does, so this is the
-# ONLY write path that puts a card in front of the Card Database's Mana
-# Tags overview table — exact mirror of the Game Changer tag-assignment
-# functions above, just without a scryfall_flag concept.
+# no Scryfall-derived source, so this is the ONLY write path that puts a
+# card in front of the Card Database's Mana Tags overview table.
 # ------------------------------------------------------------------
 def get_mana_tags_map(conn):
     """{card_name: [tag, ...]} for every card currently carrying at least
@@ -260,12 +182,6 @@ def bulk_set_mana_tags(conn, edits):
 # Reference-list maintenance (UI plan Phase 8) — remove names from a tag
 # list outright.
 # ------------------------------------------------------------------
-def delete_game_changer_names(conn, names):
-    """Remove every game_changer_tags row for each name (a stale list entry
-    dropped on purpose). Returns how many names had rows."""
-    return _delete_tag_list_names(conn, "game_changer_tags", names)
-
-
 def delete_mana_tag_names(conn, names):
     """Remove every mana_tags row for each name. Returns how many names had rows."""
     return _delete_tag_list_names(conn, "mana_tags", names)

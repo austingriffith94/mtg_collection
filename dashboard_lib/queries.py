@@ -10,7 +10,7 @@ import os
 import sqlite3
 import pandas as pd
 
-from . import tag_vocab
+from . import brackets, tag_vocab
 
 logger = logging.getLogger(__name__)
 
@@ -123,13 +123,6 @@ def _seed_theme_catalog(conn):
     )
 
 
-def _seed_game_changer_category_catalog(conn):
-    conn.execute(
-        """INSERT OR IGNORE INTO game_changer_category_catalog (category)
-           SELECT DISTINCT tag FROM game_changer_tags"""
-    )
-
-
 def _seed_mana_tag_catalog(conn):
     conn.execute(
         """INSERT OR IGNORE INTO mana_tag_catalog (tag)
@@ -212,11 +205,6 @@ def _seed_deck_changes(conn):
 
 _SCHEMA_TABLE_UPGRADES = [
     ("theme_catalog", "CREATE TABLE theme_catalog (theme TEXT PRIMARY KEY)", _seed_theme_catalog),
-    (
-        "game_changer_category_catalog",
-        "CREATE TABLE game_changer_category_catalog (category TEXT PRIMARY KEY)",
-        _seed_game_changer_category_catalog,
-    ),
     (
         "mana_tag_catalog",
         "CREATE TABLE mana_tag_catalog (tag TEXT PRIMARY KEY)",
@@ -382,6 +370,29 @@ _SCHEMA_VIEW_UPGRADES = [
     ),
 ]
 
+# deck_game_changers is a view whose shape changed in the Dec 2026 bracket
+# update (Scryfall's category replaced the hand-kept custom_tag), so unlike the
+# create-if-missing views above, an old definition has to be replaced. A view
+# holds no data, so this is as non-destructive as the rest of the upgrades.
+_DECK_GAME_CHANGERS_VIEW = """CREATE VIEW deck_game_changers AS
+    SELECT dc.deck_id,
+           c.name AS card_name,
+           MAX(c.game_changer_category) AS category
+    FROM deck_cards dc
+    JOIN cards c ON c.scryfall_id = dc.scryfall_id
+    WHERE c.is_game_changer = 1
+    GROUP BY dc.deck_id, c.name"""
+
+
+def _upgrade_deck_game_changers_view(conn):
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type='view' AND name='deck_game_changers'").fetchone()
+    if row and "custom_tag" not in (row[0] or ""):
+        return
+    if row:
+        conn.execute("DROP VIEW deck_game_changers")
+    conn.execute(_DECK_GAME_CHANGERS_VIEW)
+    conn.commit()
+
 
 def _normalize_retired_decks(conn):
     """Phase 1 removed the Retired Decks feature — the app now treats
@@ -481,6 +492,7 @@ def ensure_schema(conn):
             conn.execute(ddl)
             conn.commit()
 
+    _upgrade_deck_game_changers_view(conn)
     ensure_place_index(conn)
     _normalize_retired_decks(conn)
 
@@ -724,23 +736,15 @@ def deck_mana_tag_summary(conn, deck_id):
 
 
 def deck_game_changers(conn, deck_id):
+    """The deck's Game Changers: card_name, category (Scryfall's key, None
+    until a Card Data refresh) and category_label (its display text)."""
     df = pd.read_sql_query(
-        """SELECT card_name, scryfall_flag, custom_tag
+        """SELECT card_name, category
            FROM deck_game_changers WHERE deck_id = ? ORDER BY card_name""",
         conn,
         params=(deck_id,),
     )
-    if df.empty:
-        return df
-
-    def status(r):
-        if r["scryfall_flag"] and r["custom_tag"]:
-            return "Confirmed"
-        if r["scryfall_flag"] and not r["custom_tag"]:
-            return "Scryfall-only (add a category tag)"
-        return "Your list only (Scryfall disagrees)"
-
-    df["status"] = df.apply(status, axis=1)
+    df["category_label"] = df["category"].map(brackets.category_label)
     return df
 
 
@@ -3637,35 +3641,23 @@ def collection_summary(conn):
 
 
 # ------------------------------------------------------------------
-# Game Changers / Mana Tags overviews (Card Database tabs) — UI plan
-# Phase 8. The tag tables (game_changer_tags, mana_tags) ARE the list:
-# they're hand-maintained and keyed by card NAME, so every tagged name
-# shows whether or not it has a `cards` row. `cards` only decorates it
-# (art, Scryfall flag) via a LEFT JOIN onto one representative printing,
-# and owned/deck counts match by NAME across printings. Game Changers also
-# keep every Scryfall-flagged card in the list (a newly flagged card
-# appears untagged), which is what makes the "Scryfall says" column useful:
-# tagged-but-not-flagged is the signal for stale entries.
+# Game Changers / Mana Tags overviews (Card Database tabs).
+# Mana Tags: the mana_tags table IS the list. It's hand-maintained and keyed
+# by card NAME, so every tagged name shows whether or not it has a `cards`
+# row; `cards` only decorates it (art) via one representative printing, and
+# owned/deck counts match by NAME across printings.
+# Game Changers: no table. The list is every card in `cards` that Scryfall
+# flags (is_game_changer), and its category is Scryfall's own.
 # ------------------------------------------------------------------
-def _tag_list_overview(conn, tag_table, with_scryfall_flag):
-    flagged_names = (
-        "UNION SELECT name FROM cards WHERE is_game_changer = 1" if with_scryfall_flag else ""
-    )
-    df = pd.read_sql_query(
-        f"""SELECT n.name,
-                  -- one representative printing: prefer one with art
-                  (SELECT c.scryfall_id FROM cards c WHERE c.name = n.name
+_REP_PRINTING_SQL = """(SELECT c.scryfall_id FROM cards c WHERE c.name = n.name
                    ORDER BY (c.local_image_path IS NULL), (c.image_uri IS NULL), c.scryfall_id
-                   LIMIT 1) AS scryfall_id,
-                  (SELECT MAX(c.is_game_changer) FROM cards c WHERE c.name = n.name) AS flag_raw,
-                  (SELECT GROUP_CONCAT(t.tag) FROM
-                       (SELECT DISTINCT tag FROM {tag_table} WHERE card_name = n.name ORDER BY tag) t
-                  ) AS tags
-           FROM (SELECT card_name AS name FROM {tag_table} {flagged_names}) n
-           GROUP BY n.name
-           ORDER BY n.name COLLATE NOCASE""",
-        conn,
-    )
+                   LIMIT 1)"""  # one representative printing: prefer one with art
+
+
+def _finish_overview(conn, df):
+    """Shared tail of both overviews. `df` has `name` and `scryfall_id` (the
+    representative printing, NULL when the name has no card row); adds art,
+    has_card, owned_qty, deck_count and ownership."""
     cards = pd.read_sql_query(
         "SELECT scryfall_id, image_uri, local_image_path FROM cards", conn
     )
@@ -3686,37 +3678,47 @@ def _tag_list_overview(conn, tag_table, with_scryfall_flag):
     df["owned_qty"] = df["owned_qty"].fillna(0).astype(int)
     df["deck_count"] = df["deck_count"].fillna(0).astype(int)
     df["has_card"] = df["scryfall_id"].notna()
-    df["tags"] = df["tags"].fillna("")
-    tagged = df["tags"] != ""
-    if with_scryfall_flag:
-        df["scryfall_flag"] = df["flag_raw"].fillna(0).astype(int)
-        df["scryfall_status"] = [
-            "unknown (no card data)" if not has else ("flagged" if flag else "not flagged")
-            for has, flag in zip(df["has_card"], df["scryfall_flag"])
-        ]
-        # Maintenance signal: no card data, tagged but Scryfall disagrees, or
-        # Scryfall flags it and nothing has categorised it yet.
-        df["needs_attention"] = (
-            ~df["has_card"] | (tagged & (df["scryfall_flag"] == 0)) | (~tagged & (df["scryfall_flag"] == 1))
-        )
-    else:
-        df["needs_attention"] = ~df["has_card"]
     df["ownership"] = [
         "In a deck" if decks else ("Owned" if owned_qty else "Not owned")
         for decks, owned_qty in zip(df["deck_count"], df["owned_qty"])
     ]
-    return df.drop(columns=["flag_raw"])
+    return df
 
 
 def game_changers_overview(conn):
-    """One row per name in game_changer_tags OR flagged by Scryfall.
-    `categories` is the comma-joined custom categories."""
-    return _tag_list_overview(conn, "game_changer_tags", True).rename(columns={"tags": "categories"})
+    """One row per card name Scryfall flags as a Game Changer (among the cards
+    in the database). `category` is Scryfall's key (None until a Card Data
+    refresh fills it in), `category_label` its display text, and
+    needs_attention marks a missing category."""
+    df = pd.read_sql_query(
+        f"""SELECT n.name, {_REP_PRINTING_SQL} AS scryfall_id,
+                  (SELECT MAX(c.game_changer_category) FROM cards c
+                   WHERE c.name = n.name AND c.is_game_changer = 1) AS category
+           FROM (SELECT DISTINCT name FROM cards WHERE is_game_changer = 1) n
+           ORDER BY n.name COLLATE NOCASE""",
+        conn,
+    )
+    df = _finish_overview(conn, df)
+    df["category_label"] = df["category"].map(brackets.category_label)
+    df["needs_attention"] = df["category"].isna()
+    return df
 
 
 def mana_tags_overview(conn):
     """One row per name in mana_tags; `tags` is the comma-joined tags."""
-    return _tag_list_overview(conn, "mana_tags", False)
+    df = pd.read_sql_query(
+        f"""SELECT n.name, {_REP_PRINTING_SQL} AS scryfall_id,
+                  (SELECT GROUP_CONCAT(t.tag) FROM
+                       (SELECT DISTINCT tag FROM mana_tags WHERE card_name = n.name ORDER BY tag) t
+                  ) AS tags
+           FROM (SELECT DISTINCT card_name AS name FROM mana_tags) n
+           ORDER BY n.name COLLATE NOCASE""",
+        conn,
+    )
+    df = _finish_overview(conn, df)
+    df["tags"] = df["tags"].fillna("")
+    df["needs_attention"] = ~df["has_card"]
+    return df
 
 
 # ------------------------------------------------------------------
@@ -3745,7 +3747,6 @@ def unreferenced_card_sql(conn):
         f"c.scryfall_id NOT IN (SELECT {col} FROM {tbl} WHERE {col} IS NOT NULL)"
         for tbl, col in CARD_REFERENCES if tbl in tables
     ]
-    parts.append("c.name NOT IN (SELECT card_name FROM game_changer_tags)")
     parts.append("c.name NOT IN (SELECT card_name FROM mana_tags)")
     return " AND ".join(parts)
 

@@ -117,7 +117,7 @@ CREATE TABLE collection_moves (
 -- see writes.DEFAULT_LOCATION) and "Lands Box". Adding/removing entries
 -- here only changes what the dropdown offers; it never touches any
 -- collection row's existing Location value — same pattern as
--- theme_catalog/game_changer_category_catalog/mana_tag_catalog above.
+-- theme_catalog/mana_tag_catalog above.
 CREATE TABLE location_catalog (
     location  TEXT PRIMARY KEY
 );
@@ -433,26 +433,11 @@ CREATE TABLE deck_tag_vocab (
 -- Loaded directly from your curated CSVs, no Scryfall calls needed.
 -- ------------------------------------------------------------
 
--- Your custom Game Changer categorization (Combo/Mana/Power/Stax-Unfun/
--- Tutor/Value). Separate from cards.is_game_changer, which is pulled
--- live from Scryfall's own official `game_changer` field — this table
--- adds the sub-category Scryfall's flat boolean doesn't provide, and
--- lets us detect drift between your list and Scryfall's (see
--- deck_game_changers view below).
-CREATE TABLE game_changer_tags (
-    card_name  TEXT NOT NULL,
-    tag        TEXT NOT NULL,   -- Combo, Mana, Power, Stax/Unfun, Tutor, Value
-    PRIMARY KEY (card_name, tag)
-);
-
--- Master list of Game Changer categories offered in the Editor's Game
--- Changers dropdown (Phase 2). Seeded once from whatever distinct tag
--- values already exist in game_changer_tags. Adding/removing entries here only
--- affects what the dropdown offers; it never touches existing
--- game_changer_tags assignments.
-CREATE TABLE game_changer_category_catalog (
-    category  TEXT PRIMARY KEY
-);
+-- (Game Changers need no table here: cards.is_game_changer and
+-- cards.game_changer_category come straight from Scryfall. The hand-kept
+-- game_changer_tags / game_changer_category_catalog tables were retired in
+-- the Dec 2026 bracket update; a database that still has them keeps them,
+-- unread, per the additive-schema policy.)
 
 -- Optimized-mana categorization (Fast, Dual, Shockland, Fetch, Ritual,
 -- Mana Doubler, Medallion, Moxen, etc.) — reconstructs the "Optimized
@@ -467,7 +452,7 @@ CREATE TABLE mana_tags (
 -- Tags dropdown (Prompt Pass 12). Seeded once from whatever distinct tag
 -- values already exist in mana_tags. Adding/removing entries here only affects
 -- what the dropdown offers; it never touches existing mana_tags
--- assignments — same pattern as game_changer_category_catalog above.
+-- assignments.
 CREATE TABLE mana_tag_catalog (
     tag  TEXT PRIMARY KEY
 );
@@ -555,18 +540,15 @@ JOIN cards c ON c.scryfall_id = dc.scryfall_id
 JOIN mana_tags mt ON mt.card_name = c.name
 GROUP BY dc.deck_id, mt.tag;
 
--- Game Changers actually present in each deck, showing BOTH the live
--- Scryfall flag and your custom category tag side by side. A row with
--- scryfall_flag=1 and custom_tag=NULL means Scryfall has flagged a card
--- your list hasn't caught up to yet (or vice versa) — worth reviewing.
+-- Game Changers actually present in each deck, with Scryfall's own
+-- subcategory (combo / fastmana / disruption / advantage / tutor; NULL until
+-- the next Card Data refresh fills it in).
 CREATE VIEW deck_game_changers AS
 SELECT
     dc.deck_id,
-    c.name                AS card_name,
-    c.is_game_changer      AS scryfall_flag,
-    gct.tag                AS custom_tag
+    c.name                    AS card_name,
+    MAX(c.game_changer_category) AS category
 FROM deck_cards dc
 JOIN cards c ON c.scryfall_id = dc.scryfall_id
-LEFT JOIN game_changer_tags gct ON gct.card_name = c.name
-WHERE c.is_game_changer = 1 OR gct.card_name IS NOT NULL
+WHERE c.is_game_changer = 1
 GROUP BY dc.deck_id, c.name;

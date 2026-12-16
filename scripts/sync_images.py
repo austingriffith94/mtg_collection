@@ -114,8 +114,7 @@ def prune_orphaned(conn, verbose=True, dry_run=False):
                      WHERE status IN ('idea', 'planned')
                        AND add_scryfall_id IS NOT NULL
                UNION SELECT scryfall_id FROM cards
-                     WHERE name IN (SELECT card_name FROM game_changer_tags
-                                    UNION SELECT card_name FROM mana_tags)"""
+                     WHERE name IN (SELECT card_name FROM mana_tags)"""
         )
     )
 

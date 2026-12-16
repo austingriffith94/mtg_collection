@@ -176,11 +176,6 @@ def load_theme_catalog(_conn):
     return w.list_theme_catalog(_conn)
 
 
-@st.cache_data(show_spinner=False)
-def load_game_changer_categories(_conn):
-    return w.list_game_changer_categories(_conn)
-
-
 @st.cache_data(show_spinner="Loading Game Changers…")
 def load_game_changers_overview(_conn):
     return q.game_changers_overview(_conn)
@@ -288,7 +283,6 @@ def invalidate_reference_caches():
     deck- or collection-scoped, so they don't belong in the other two
     invalidate_* functions."""
     load_theme_catalog.clear()
-    load_game_changer_categories.clear()
     load_game_changers_overview.clear()
     load_mana_tag_catalog.clear()
     load_mana_tags_overview.clear()

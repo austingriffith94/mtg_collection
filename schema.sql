@@ -25,7 +25,9 @@ CREATE TABLE cards (
     local_image_path  TEXT,               -- relative path under image_cache/, once downloaded
     is_basic_land     BOOLEAN DEFAULT 0,
     is_game_changer   BOOLEAN DEFAULT 0,
-    is_reserved       BOOLEAN DEFAULT 0,  -- Scryfall's `reserved` field (Reserved List)
+    game_changer_category TEXT,           -- Scryfall's `game_changer_category` (combo, fastmana,
+                                          -- disruption, advantage, tutor); NULL if not a Game Changer
+    is_reserved      BOOLEAN DEFAULT 0,  -- Scryfall's `reserved` field (Reserved List)
     is_showcase       BOOLEAN DEFAULT 0,  -- Scryfall frame_effects contains "showcase"
     is_borderless     BOOLEAN DEFAULT 0,  -- Scryfall border_color == "borderless"
     commander_legal   BOOLEAN DEFAULT 1,

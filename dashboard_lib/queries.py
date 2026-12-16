@@ -84,6 +84,10 @@ _SCHEMA_UPGRADES = [
     # docs/archive/BINDER_PLAN.md Phase 1: the foil price (usd_foil, else usd_etched).
     # NULL until the next Card Data refresh fills it in.
     ("cards", "current_price_usd_foil", "ALTER TABLE cards ADD COLUMN current_price_usd_foil REAL"),
+    # Game Changer subcategory (Dec 2026 bracket update), straight from
+    # Scryfall's `game_changer_category`. NULL until the next Card Data refresh
+    # fills it in; replaces the hand-kept game_changer_tags categories.
+    ("cards", "game_changer_category", "ALTER TABLE cards ADD COLUMN game_changer_category TEXT"),
 ]
 
 # The values decks.build_state may hold. NULL (absent from this tuple) is

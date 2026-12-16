@@ -46,7 +46,7 @@ def refresh_all_cards(conn, progress_callback=None):
     current_price_usd_foil in place. progress_callback(done, total, card_name), if given, is
     called after each card so callers can show progress. Returns a
     summary dict: checked, updated, newly_reserved, newly_game_changer,
-    unresolved, pruned_cards, binder_new (stored cards that qualify for the
+    removed_game_changer (flagged before, not now), unresolved, pruned_cards, binder_new (stored cards that qualify for the
     binder now but didn't before this run) (all lists of card names),
     pruned_count."""
     scryfall_lookup = _load_scryfall_module()
@@ -69,6 +69,7 @@ def refresh_all_cards(conn, progress_callback=None):
         "updated": 0,
         "newly_reserved": [],
         "newly_game_changer": [],
+        "removed_game_changer": [],
         "unresolved": [],
         "pruned_count": 0,
         "pruned_cards": [],
@@ -83,12 +84,13 @@ def refresh_all_cards(conn, progress_callback=None):
         else:
             fresh = scryfall_lookup.to_card_row(data)
             conn.execute(
-                """UPDATE cards SET is_reserved=?, is_game_changer=?, is_showcase=?,
+                """UPDATE cards SET is_reserved=?, is_game_changer=?, game_changer_category=?, is_showcase=?,
                        is_borderless=?, commander_legal=?,
                        current_price_usd=?, current_price_usd_foil=?,
                        price_updated_at=?, last_fetched_at=?
                    WHERE scryfall_id=?""",
-                (fresh["is_reserved"], fresh["is_game_changer"], fresh["is_showcase"],
+                (fresh["is_reserved"], fresh["is_game_changer"], fresh["game_changer_category"],
+                 fresh["is_showcase"],
                  fresh["is_borderless"], fresh["commander_legal"],
                  fresh["current_price_usd"], fresh["current_price_usd_foil"],
                  today, today, scryfall_id),
@@ -98,6 +100,9 @@ def refresh_all_cards(conn, progress_callback=None):
                 summary["newly_reserved"].append(name)
             if fresh["is_game_changer"] and not was_game_changer:
                 summary["newly_game_changer"].append(name)
+            if was_game_changer and not fresh["is_game_changer"]:
+                # Dropped off the list (e.g. Consecrated Sphinx, Dec 2026).
+                summary["removed_game_changer"].append(name)
 
         if progress_callback:
             progress_callback(i, total, name)

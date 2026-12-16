@@ -89,7 +89,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
 import streamlit as st
 
-from dashboard_lib import db, loaders, writes, card_resolver, formatting as fmt, queries as q, moxfield_import
+from dashboard_lib import brackets, db, loaders, writes, card_resolver, formatting as fmt, queries as q, moxfield_import
 from dashboard_lib import card_view as cv, nav, deck_board, tag_panel
 
 # Under static/ so the cover can be served by URL (UI plan Phase 4).
@@ -472,7 +472,9 @@ with tab_info:
         bracket = bracket_col.number_input(
             "Bracket", min_value=0, max_value=5, value=int(meta.get("bracket") or 0), step=1,
             key=f"editor_{deck_id}_bracket",
+            help="0 = not set. 1 Exhibition, 2 Battlecruiser, 3 Clash, 4 High-Power, 5 Unlimited.",
         )
+        bracket_col.caption(brackets.rules_summary(bracket) or "Not set")
         interaction = interaction_col.number_input(
             "Interaction", min_value=0, max_value=5, value=int(meta.get("interaction") or 0), step=1,
             key=f"editor_{deck_id}_interaction",

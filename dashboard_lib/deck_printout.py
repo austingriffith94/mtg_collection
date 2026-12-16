@@ -42,7 +42,7 @@ from datetime import date
 
 import pandas as pd
 
-from . import formatting as fmt
+from . import brackets, formatting as fmt
 
 # Highest mana value drawn as its own bar; everything above lands in the
 # last "7+" bucket so one 10-drop doesn't stretch the chart.
@@ -520,7 +520,8 @@ def build_deck_printout_html(
         _stat_tile("Cards", total_cards),
         _stat_tile("Lands", lands),
         _stat_tile("Avg mana value", f"{avg_mv:.2f}" if avg_mv is not None else "—"),
-        _stat_tile("Bracket <small>of 5</small>", bracket if bracket is not None else "—"),
+        _stat_tile(f"Bracket <small>{_esc(brackets.BRACKET_RULES[bracket].name) if bracket in brackets.BRACKET_RULES else 'of 5'}</small>",
+                   bracket if bracket is not None else "—"),
         _stat_tile("Record (W-L)", record + (f" · {win_rate * 100:.0f}%" if win_rate is not None else "")),
         _stat_tile("Value", fmt.format_money(value.get("total_value"))),
     ])

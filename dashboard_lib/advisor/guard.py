@@ -37,7 +37,7 @@ our miss, not the model's.
 import re
 from dataclasses import dataclass, field
 
-from .context import EXCLUSIVE_LABELS, GAME_CHANGER_LIMITS, MAX_TAGS_PER_CARD, front_face, lookup_card_text, mechanical_roles
+from .context import EXCLUSIVE_LABELS, MAX_TAGS_PER_CARD, front_face, lookup_card_text, mechanical_roles
 
 
 def _norm(text):
@@ -111,13 +111,17 @@ def _combo_text(combo):
 
 def _add_warnings(ctx, items):
     """Attach warnings to checked items: combos a leaving card breaks, combos
-    an added card brings into a low-bracket deck, and Game Changers past the
-    bracket's limit. The Game Changer count runs across the adds in order,
-    because several suggestions can only pass the limit together."""
+    an added card brings into a bracket that bars two-card combos, and Game
+    Changers (or fast-mana Game Changers) past the bracket's limit. The counts
+    run across the adds in order, because several suggestions can only pass a
+    limit together."""
     deck, cands = _index(ctx.cards), _index(ctx.candidates)
     bracket = ctx.stats.get("bracket")
-    limit = GAME_CHANGER_LIMITS.get(bracket)
+    rules = ctx.rules
+    limit = rules.game_changers if rules else None
+    fast_limit = rules.fast_mana_game_changers if rules else None
     game_changers = ctx.stats.get("game_changers", 0)
+    fast_mana = ctx.stats.get("fast_mana_game_changers", 0)
     for item in items:
         leaving = item.data.get("card" if item.kind == "cut" else "replaces")
         for combo in ctx.included_combos():
@@ -128,7 +132,7 @@ def _add_warnings(ctx, items):
         added = cands.get(front_face(item.data.get("card")))
         if added is None:
             continue
-        if ctx.low_combo_bracket:
+        if ctx.combos_barred:
             for combo in added.completes_combos:
                 item.warnings.append(f"Completes a combo in a bracket {bracket} deck: {_combo_text(combo)}")
         rep = deck.get(front_face(leaving))
@@ -138,6 +142,11 @@ def _add_warnings(ctx, items):
         if change > 0 and limit is not None and game_changers > limit:
             item.warnings.append(f"{added.name} is a Game Changer: this makes {game_changers}, "
                                  f"and bracket {bracket} allows {limit}")
+        fast_change = added.is_fast_mana_game_changer - bool(rep and rep.is_fast_mana_game_changer)
+        fast_mana += fast_change
+        if fast_change > 0 and fast_limit is not None and fast_mana > fast_limit:
+            item.warnings.append(f"{added.name} is a fast-mana Game Changer: this makes {fast_mana}, "
+                                 f"and bracket {bracket} allows {fast_limit}")
 
 
 def check_analysis(parsed, ctx):

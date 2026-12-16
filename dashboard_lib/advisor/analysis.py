@@ -49,7 +49,7 @@ def _card_line(c, with_availability=False):
     if with_availability:
         flags.append("available" if c.available else "sleeved in: " + ", ".join(sorted(set(c.locations))))
     if c.game_changer:
-        flags.append("Game Changer")
+        flags.append("Game Changer (fast mana)" if c.is_fast_mana_game_changer else "Game Changer")
     tail = f" [{'; '.join(flags)}]" if flags else ""
     return f"- {qty}{c.name} | {c.mana_cost or '-'} | {c.type_line}{tail}\n  {c.oracle_text.replace(chr(10), ' / ')}"
 
@@ -79,7 +79,7 @@ def _combos_section(ctx):
     if included:
         out += ("COMBOS ALREADY IN THE DECK (cutting any piece loses that combo):\n"
                 + "\n".join(_combo_line(c) for c in included) + "\n\n")
-    if not ctx.low_combo_bracket:
+    if not ctx.combos_barred:
         almost = sorted({id(x): x for c in ctx.candidates for x in c.completes_combos}.values(),
                         key=lambda x: -x["popularity"])[:PROMPT_COMBO_CAP]
         if almost:

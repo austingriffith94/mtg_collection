@@ -38,9 +38,8 @@
 //                   and the tag editor use; layer_options lists the layers the
 //                   deck has (the picker shows when there are two or more).
 //                   Each card's `layers` is {tag_type: labels, primary first};
-//                   the first label is the card's primary, and a stack holds
-//                   a card only under its primary, with "(+X)" counting the
-//                   copies that carry the label as a secondary.
+//                   the first label is the card's primary. "Tag" grouping
+//                   draws a card in every stack whose label it carries.
 //   type_order    stack order for "Type"
 //   editable      true on the Deck Editor's Board tab only
 //
@@ -120,27 +119,22 @@ function groupByManaValue(cards) {
 }
 
 function groupByTag(cards, tagsOf) {
-  // Primary tag only: a card with two tags in two stacks would double-count
-  // its copies in the headers. The cards that carry a label as a secondary
-  // are kept on the group as `secondary`, for the header's "(+X)".
+  // A card is drawn in every stack whose label it carries, so the board shows
+  // where each card sits in the strategy. A stack's header therefore counts
+  // copies in that stack; the same card can be counted in several stacks.
   const buckets = new Map();
-  const secondary = new Map();
   const untagged = [];
   for (const c of cards) {
-    const tags = tagsOf(c);
+    const tags = [...new Set(tagsOf(c))];
     if (!tags.length) { untagged.push(c); continue; }
-    if (!buckets.has(tags[0])) buckets.set(tags[0], []);
-    buckets.get(tags[0]).push(c);
-    for (const t of tags.slice(1)) {
-      if (!secondary.has(t)) secondary.set(t, []);
-      secondary.get(t).push(c);
+    for (const t of tags) {
+      if (!buckets.has(t)) buckets.set(t, []);
+      buckets.get(t).push(c);
     }
   }
-  // A label that is only ever secondary has no stack to put "(+X)" on; its
-  // cards show under their own primaries.
   const out = [...buckets.keys()].sort((a, b) => a.localeCompare(b))
-    .map(label => ({ label, cards: buckets.get(label), secondary: secondary.get(label) || [] }));
-  out.push({ label: "Untagged", cards: untagged, secondary: [] });
+    .map(label => ({ label, cards: buckets.get(label) }));
+  out.push({ label: "Untagged", cards: untagged });
   return out;
 }
 
@@ -499,15 +493,6 @@ export default function (component) {
       const head = el("header", "stack-head");
       head.appendChild(el("span", "stack-title", group.label));
       const count = el("span", "stack-count", String(qtyOf(group.cards)));
-      const extra = group.secondary ? qtyOf(group.secondary) : 0;
-      if (extra) {
-        // Copies that carry this label as a secondary tag sit in their own
-        // primary's stack; they are counted here but not drawn.
-        count.textContent = qtyOf(group.cards) + " (+" + extra + ")";
-        count.title = qtyOf(group.cards) + " with " + group.label + " as the primary tag, "
-          + extra + " more with it as a secondary:\n"
-          + group.secondary.map(c => c.name + (c.qty > 1 ? " ×" + c.qty : "")).join("\n");
-      }
       if (groupBy === "Type" && group.label === "Land") {
         // Land-side MDFCs sit in their front-face stack (Instant, Creature...)
         // but still count toward the land total; the cards stay where they are.

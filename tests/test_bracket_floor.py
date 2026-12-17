@@ -65,3 +65,30 @@ def test_counts_only_two_card_combos(conn):
     conn.execute("INSERT INTO deck_combo_sync (deck_id, fetched_at) VALUES (1, '2026-12-16')")
     got = q.deck_bracket_counts(conn, 1)
     assert got.two_card_combos == 1 and got.combos_checked is True
+
+
+def test_floor_text():
+    assert brackets.floor_text(0, DeckCounts()) == "Floor from its cards: 1 · Exhibition."
+    text = brackets.floor_text(0, DeckCounts(game_changers=3, fast_mana_game_changers=1, combos_checked=False))
+    assert "4 · High-Power, because 1 fast-mana Game Changer (limit 0) doesn't fit bracket 3." in text
+    assert "Combos haven't been checked" in text
+
+
+def test_over_limit_text():
+    counts = DeckCounts(game_changers=4)
+    assert brackets.over_limit_text(0, counts) == ""
+    assert brackets.over_limit_text(4, counts) == ""
+    msg = brackets.over_limit_text(3, counts)
+    assert msg.startswith("Over bracket 3 (Clash): 4 Game Changers (limit 3).")
+    assert "at least bracket 4 · High-Power" in msg
+
+
+def test_change_notes():
+    one, two = DeckCounts(game_changers=1), DeckCounts(game_changers=4)
+    assert brackets.change_notes(one, one, 3) == []
+    assert brackets.change_notes(two, one, 3) == []                     # getting better says nothing
+    assert brackets.change_notes(one, two, 3) == [
+        "Game Changers: 1 → 4 (bracket 3 allows 3)", "The deck's floor rose to bracket 4 · High-Power"]
+    assert brackets.change_notes(one, two, 0)[0] == "Game Changers: 1 → 4"
+    fast = DeckCounts(game_changers=2, fast_mana_game_changers=1)
+    assert "Fast-mana Game Changers: 0 → 1" in brackets.change_notes(DeckCounts(game_changers=2), fast, 4)

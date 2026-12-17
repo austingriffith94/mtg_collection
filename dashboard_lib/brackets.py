@@ -156,3 +156,54 @@ def bracket_issues(bracket, counts):
     when it fits or the bracket isn't set."""
     rules = rules_for(bracket)
     return _issues(rules, counts) if rules else []
+
+
+# ------------------------------------------------------------------
+# What to tell the user
+# ------------------------------------------------------------------
+def floor_text(bracket, counts):
+    """One sentence on the floor, for the Deck Editor and Decks page:
+    "Floor from its cards: 4 · High-Power, because 1 fast-mana Game Changer
+    (limit 0) doesn't fit bracket 3." Works whether or not a bracket is set;
+    it is a suggestion, and says combos weren't counted when they're unknown."""
+    floor, reasons = bracket_floor(counts)
+    text = f"Floor from its cards: {bracket_label(floor)}"
+    if reasons:
+        text += f", because {'; '.join(reasons)} doesn't fit bracket {floor - 1}"
+    text += "."
+    if not counts.combos_checked:
+        text += " Combos haven't been checked yet, so none are counted."
+    return text
+
+
+def over_limit_text(bracket, counts):
+    """A warning sentence when a SET bracket is below what the deck's cards
+    need; "" when it fits (or isn't set)."""
+    issues = bracket_issues(bracket, counts)
+    if not issues:
+        return ""
+    floor = bracket_floor(counts)[0]
+    return (f"Over bracket {int(bracket)} ({rules_for(bracket).name}): {'; '.join(issues)}. "
+            f"These cards need at least bracket {bracket_label(floor)}.")
+
+
+def change_notes(before, after, bracket):
+    """Notices for a deck whose contents changed from `before` to `after`
+    (DeckCounts each): a new Game Changer, a fast-mana one, a combo, and the
+    floor rising. [] when nothing relevant got worse. `bracket` only decides
+    how the Game Changer note reads (against its limit when one is set)."""
+    notes = []
+    if after.game_changers > before.game_changers:
+        rules = rules_for(bracket)
+        note = f"Game Changers: {before.game_changers} → {after.game_changers}"
+        if rules and rules.game_changers is not None:
+            note += f" (bracket {int(bracket)} allows {rules.game_changers})"
+        notes.append(note)
+    if after.fast_mana_game_changers > before.fast_mana_game_changers:
+        notes.append(f"Fast-mana Game Changers: {before.fast_mana_game_changers} → {after.fast_mana_game_changers}")
+    if after.two_card_combos > before.two_card_combos:
+        notes.append(f"Two-card combos: {before.two_card_combos} → {after.two_card_combos}")
+    old_floor, new_floor = bracket_floor(before)[0], bracket_floor(after)[0]
+    if new_floor > old_floor:
+        notes.append(f"The deck's floor rose to bracket {bracket_label(new_floor)}")
+    return notes

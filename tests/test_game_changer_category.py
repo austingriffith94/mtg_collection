@@ -92,6 +92,15 @@ def test_old_deck_game_changers_view_is_replaced(conn):
     q.ensure_schema(conn)  # idempotent: a current view is left alone
 
 
+def test_retired_manual_tag_tables_are_dropped(conn):
+    conn.execute("CREATE TABLE game_changer_tags (card_name TEXT, tag TEXT)")
+    conn.execute("CREATE TABLE game_changer_category_catalog (category TEXT)")
+    q.ensure_schema(conn)
+    names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert not names & {"game_changer_tags", "game_changer_category_catalog"}
+    q.ensure_schema(conn)  # idempotent
+
+
 def test_deck_game_changers_lists_flagged_cards_with_labels(conn, add_card):
     drain, plain = add_card("Mana Drain"), add_card("Counterspell")
     conn.execute("UPDATE cards SET is_game_changer=1, game_changer_category='advantage' WHERE scryfall_id=?", (drain,))

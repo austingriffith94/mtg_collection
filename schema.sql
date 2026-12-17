@@ -436,8 +436,7 @@ CREATE TABLE deck_tag_vocab (
 -- (Game Changers need no table here: cards.is_game_changer and
 -- cards.game_changer_category come straight from Scryfall. The hand-kept
 -- game_changer_tags / game_changer_category_catalog tables were retired in
--- the Dec 2026 bracket update; a database that still has them keeps them,
--- unread, per the additive-schema policy.)
+-- the Dec 2026 bracket update; ensure_schema() drops them from older databases.)
 
 -- Optimized-mana categorization (Fast, Dual, Shockland, Fetch, Ritual,
 -- Mana Doubler, Medallion, Moxen, etc.) — reconstructs the "Optimized

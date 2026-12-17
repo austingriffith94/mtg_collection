@@ -541,8 +541,8 @@ stored in `cards.game_changer_category` by the same fetch and refresh
 (`combo`, `fastmana`, `disruption`, `advantage`, `tutor`; shown as Combo
 Pieces, Permanent Fast Mana, Disruption, Resource Advantage and Tutors by
 `dashboard_lib/brackets.py`). The hand-kept `game_changer_tags` table this
-replaced (Dec 2026) is no longer read or written; a database that still has
-it keeps it, untouched. A card Wizards removes from the list loses its flag
+replaced (Dec 2026) is gone: the schema upgrade drops it (and the old
+category catalog) from existing databases. A card Wizards removes from the list loses its flag
 and category on the next refresh, and the refresh summary names it ("No
 longer a Game Changer"); one that was just added shows up as newly flagged.
 

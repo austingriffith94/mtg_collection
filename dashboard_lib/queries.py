@@ -394,6 +394,16 @@ def _upgrade_deck_game_changers_view(conn):
     conn.commit()
 
 
+def _drop_retired_game_changer_tables(conn):
+    """Remove the hand-kept Game Changer tables (retired in the Dec 2026 bracket
+    update; Scryfall's category on `cards` replaces them). Must run after the
+    deck_game_changers view is replaced, since the old view read them.
+    Idempotent: a no-op once they're gone."""
+    conn.execute("DROP TABLE IF EXISTS game_changer_tags")
+    conn.execute("DROP TABLE IF EXISTS game_changer_category_catalog")
+    conn.commit()
+
+
 def _normalize_retired_decks(conn):
     """Phase 1 removed the Retired Decks feature — the app now treats
     every tracked deck as active, full stop. Databases built before this
@@ -493,6 +503,7 @@ def ensure_schema(conn):
             conn.commit()
 
     _upgrade_deck_game_changers_view(conn)
+    _drop_retired_game_changer_tables(conn)
     ensure_place_index(conn)
     _normalize_retired_decks(conn)
 

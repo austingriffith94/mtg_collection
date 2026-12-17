@@ -579,6 +579,20 @@ Not modelled: "no mass land denial" and "no more than one extra turn", which
 can't be read reliably off a card list. When Wizards revises the rules, edit
 `BRACKET_RULES` there; the list of Game Changers needs no edit (see above).
 
+**Bracket floor.** Under a deck's bracket, in the Deck Editor and on the
+Decks page, a caption shows the *floor*: the lowest bracket the deck's
+current cards fit, with the reason ("4 · High-Power, because 1 fast-mana Game
+Changer (limit 0) doesn't fit bracket 3"). It is shown even when no bracket
+is set, as a suggestion, and it is a minimum only: cards can't show that a
+deck is more powerful than its list. Counts are Game Changers, fast-mana ones
+(Scryfall's category) and two-card combos from the cached Commander
+Spellbook results; a deck never synced with Spellbook says its combos weren't
+counted. When a set bracket is below the floor, a warning names what is over.
+In the Deck Editor, a toast also appears when a render finds the deck worse
+than the last one in the session (a new Game Changer, fast mana or combo, or a
+higher floor), whichever way the cards changed. The deck printout has none of
+this.
+
 ## Optimized mana sources
 
 The `mana_tags` table holds (Fast, Dual, Shockland,

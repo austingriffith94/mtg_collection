@@ -92,3 +92,36 @@ def test_change_notes():
     assert brackets.change_notes(one, two, 0)[0] == "Game Changers: 1 → 4"
     fast = DeckCounts(game_changers=2, fast_mana_game_changers=1)
     assert "Fast-mana Game Changers: 0 → 1" in brackets.change_notes(DeckCounts(game_changers=2), fast, 4)
+
+
+def _status_app():
+    """AppTest body: the shared widget against an in-memory deck whose Game
+    Changer count the test changes between runs."""
+    import sqlite3
+    import streamlit as st
+    from dashboard_lib import bracket_notice, queries
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    c.executescript(open("schema.sql", encoding="utf-8").read())
+    queries.ensure_schema(c)
+    c.execute("INSERT INTO decks (deck_id, name) VALUES (1, 'D')")
+    n = st.session_state.get("gc_n", 0)
+    for i in range(n):
+        c.execute("INSERT INTO cards (scryfall_id, oracle_id, name, set_code, collector_number, is_game_changer) VALUES (?, ?, ?, 'tst', '1', 1)",
+                  (f"s{i}", f"o{i}", f"Card {i}"))
+        c.execute("INSERT INTO deck_cards (deck_id, scryfall_id, quantity) VALUES (1, ?, 1)", (f"s{i}",))
+    bracket_notice.render_bracket_status(c, 1, st.session_state.get("bracket", 3), notify_changes=True)
+
+
+def test_widget_warns_when_over_limit_and_toasts_on_a_new_game_changer():
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_function(_status_app)
+    at.session_state["gc_n"] = 3
+    at.run()
+    assert not at.exception and not at.warning                   # 3 fits bracket 3
+    assert "Floor from its cards: 3 · Clash" in at.caption[0].value
+    assert not at.toast                                          # first render says nothing
+    at.session_state["gc_n"] = 4
+    at.run()
+    assert "Over bracket 3 (Clash): 4 Game Changers (limit 3)" in at.warning[0].value
+    assert at.toast and "Game Changers: 3 → 4" in at.toast[0].value

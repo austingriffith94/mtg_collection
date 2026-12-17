@@ -104,7 +104,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
 import streamlit as st
 
-from dashboard_lib import brackets, db, loaders, writes, formatting as fmt, moxfield_export, deck_printout
+from dashboard_lib import bracket_notice, brackets, db, loaders, writes, formatting as fmt, moxfield_export, deck_printout
 from dashboard_lib import queries as q, spellbook
 from dashboard_lib import card_view as cv, nav, deck_board
 
@@ -181,6 +181,8 @@ meta_col1.markdown(f"**Commander**\n\n{meta.get('commander') or '—'}")
 meta_col2.markdown(f"**Partner**\n\n{meta.get('partner') or '—'}")
 meta_col3.markdown(f"**Colors**\n\n{fmt.deck_color_identity_display(meta.get('color_identity'))}")
 meta_col4.markdown(f"**Bracket**\n\n{brackets.bracket_label(meta.get('bracket')) if meta.get('bracket') else '—'}")
+
+bracket_notice.render_bracket_status(conn, deck_id, meta.get("bracket"))
 
 meta_col5, meta_col6, meta_col7 = st.columns(3)
 meta_col5.markdown(f"**Interaction**\n\n{_out_of_5(meta.get('interaction'))}")

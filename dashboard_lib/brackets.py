@@ -103,3 +103,56 @@ def rules_summary(bracket):
         fast = f", at most {r.fast_mana_game_changers} of them fast mana"
     combos = "two-card combos allowed" if r.two_card_combos else "no two-card combos"
     return f"{r.name}: {gc}{fast}, {combos}"
+
+
+# ------------------------------------------------------------------
+# What a deck's cards require
+# ------------------------------------------------------------------
+# The inverse of the rules above: given what's in the deck, the LOWEST bracket
+# it can honestly be called. Contents only force a minimum, never a maximum
+# (a deck with no Game Changers can still be a bracket 4 on power level), and
+# can't tell 1 from 2 (identical rules), so the floor is a minimum only.
+
+
+@dataclass(frozen=True)
+class DeckCounts:
+    """The facts the floor and the over-limit notices are computed from."""
+    game_changers: int = 0
+    fast_mana_game_changers: int = 0
+    two_card_combos: int = 0
+    combos_checked: bool = True   # False: never synced with Spellbook, so combos are unknown
+
+
+def bracket_floor(counts):
+    """(floor, reasons): the lowest bracket whose rules these cards fit, and why
+    the next one down doesn't (empty when the deck fits bracket 1). Walks
+    BRACKET_RULES, so a rule change moves the floor with it."""
+    previous = []
+    for number in sorted(BRACKET_RULES):
+        issues = _issues(BRACKET_RULES[number], counts)
+        if not issues:
+            return number, previous
+        previous = issues
+    return max(BRACKET_RULES), previous
+
+
+def _issues(rules, counts):
+    """What in `counts` breaks `rules`, as short sentences."""
+    out = []
+    if rules.game_changers is not None and counts.game_changers > rules.game_changers:
+        out.append(f"{counts.game_changers} Game Changer{'s' if counts.game_changers != 1 else ''} "
+                   f"(limit {rules.game_changers})")
+    if rules.fast_mana_game_changers is not None and counts.fast_mana_game_changers > rules.fast_mana_game_changers:
+        out.append(f"{counts.fast_mana_game_changers} fast-mana Game Changer"
+                   f"{'s' if counts.fast_mana_game_changers != 1 else ''} (limit {rules.fast_mana_game_changers})")
+    if not rules.two_card_combos and counts.two_card_combos:
+        out.append(f"{counts.two_card_combos} two-card combo{'s' if counts.two_card_combos != 1 else ''} "
+                   "(none allowed)")
+    return out
+
+
+def bracket_issues(bracket, counts):
+    """Sentences for what in the deck is over the limits of a SET bracket; []
+    when it fits or the bracket isn't set."""
+    rules = rules_for(bracket)
+    return _issues(rules, counts) if rules else []

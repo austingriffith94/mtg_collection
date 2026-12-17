@@ -912,6 +912,23 @@ def deck_combo_sync(conn, deck_id):
     return result
 
 
+def deck_bracket_counts(conn, deck_id):
+    """brackets.DeckCounts for one deck: its Game Changers (and how many are
+    fast mana, per Scryfall's category) plus the two-card combos in the cached
+    Spellbook results. `combos_checked` is False for a deck never synced, so
+    callers can say "combos unknown" instead of implying there are none."""
+    gcs = deck_game_changers(conn, deck_id)
+    uses = [r[0] or "" for r in conn.execute(
+        "SELECT uses FROM deck_combos WHERE deck_id = ? AND category = 'included'", (deck_id,))]
+    two_card = sum(1 for u in uses if len([x for x in u.split("\n") if x.strip()]) <= 2)
+    return brackets.DeckCounts(
+        game_changers=len(gcs),
+        fast_mana_game_changers=int((gcs["category"] == brackets.FAST_MANA_CATEGORY).sum()) if len(gcs) else 0,
+        two_card_combos=two_card,
+        combos_checked=deck_combo_sync(conn, deck_id) is not None,
+    )
+
+
 def deck_combo_sync_all(conn):
     """Sync state for every deck at once, for the Card Database page's
     bulk-refresh summary table. LEFT JOIN so never-synced decks are listed

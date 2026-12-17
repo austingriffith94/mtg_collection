@@ -1,7 +1,7 @@
 """
 LAYOUT (UI plan Phase 3): the branded header, cross-links, "Turn 0" stat grid
-and a single Export expander (Moxfield text + printable sheet) sit above five
-tabs, each built by a _render_<tab>(conn, deck_id, ...) function below:
+sit above five tabs (every export — Moxfield text, deck and pull sheets — lives on
+the Downloads page now), each built by a _render_<tab>(conn, deck_id, ...) function below:
   Overview     - win conditions/strengths/weaknesses, optimized mana, Game
                  Changers, Reserved List, Build Plan
   Mana & Curve - themes, type breakdown, mana curve, strategy tags
@@ -13,10 +13,9 @@ tabs, each built by a _render_<tab>(conn, deck_id, ...) function below:
   History      - change log
 "Compare all decks" moved to the Home page. st.tabs runs every tab body on
 each rerun, so no tab does network work outside an explicit button press.
-SPEED (UI plan Phase 4): the Export expander is built only while open
-(on_change="rerun" + .open); the Combos tab and the Cards browser are
+SPEED (UI plan Phase 4): the Combos tab and the Cards browser are
 st.fragments, so their own controls rerun just that panel; and the header
-image is an app/static/ URL, while the downloadable sheet embeds its art.
+image is an app/static/ URL.
 The notes below predate the split but still describe each section's content.
 
 Decks page (renamed from "Decks & Maybeboard" in Prompt Pass 4 — the
@@ -104,7 +103,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
 import streamlit as st
 
-from dashboard_lib import bracket_notice, brackets, db, loaders, writes, formatting as fmt, moxfield_export, deck_printout
+from dashboard_lib import bracket_notice, brackets, db, loaders, writes, formatting as fmt
 from dashboard_lib import queries as q, spellbook
 from dashboard_lib import card_view as cv, nav, deck_board
 
@@ -112,8 +111,6 @@ cv.setup_page("Decks · MTG Dashboard", "🃏")
 
 db.require_db()
 conn = db.get_connection()
-
-MOXFIELD_EXPORT_DIR = os.path.join(db.BASE_DIR, "moxfield_exports")
 
 # Prompt Pass 10: the old generic "🃏 Decks" st.title() is gone — the
 # deck's own branded header (rendered further down, once a deck is
@@ -164,10 +161,6 @@ cv.inject_deck_accent_css(
 cv.render_deck_header(deck_name, meta.get("description"), header_img_src, color_identity_raw)
 nav.render_deck_links("Decks")
 
-# Slot for the printable-sheet button: reserved here so it sits right under the
-# header, but filled further down, after _render_sheet() is defined.
-sheet_slot = st.container()
-
 # ------------------------------------------------------------------
 # Turn 0 stat grid
 # ------------------------------------------------------------------
@@ -208,135 +201,6 @@ stat_col5.metric("Sleeved in deck", sleeved_label, help="Tracked collection rows
 
 st.caption(f"Estimated deck value: {fmt.format_money(value.get('total_value'))}")
 
-
-def _render_export(conn, deck_id, meta, stats, value, deck_name, color_identity_raw, cover_row):
-    """Export expander body: Moxfield text + printable deck sheet. Only
-    called while the expander is open (see below), because building the
-    sheet loads every panel's data and base64-encodes its art."""
-    st.markdown(
-        "**📋 Moxfield**",
-        help="Hover the text box and click the copy icon in its corner to copy it to your clipboard.",
-    )
-    export_include_mb = st.checkbox(
-        "Include shortlist (as a separate '// Maybeboard' section)",
-        key=f"deck_{deck_id}_moxfield_include_mb",
-    )
-    moxfield_text = moxfield_export.export_deck_text(conn, deck_id, include_maybeboard=export_include_mb)
-    if not moxfield_text:
-        st.caption("No mainboard cards to export yet.")
-    else:
-        st.code(moxfield_text, language=None)
-
-        if st.button("💾 Save to file", key=f"deck_{deck_id}_moxfield_save"):
-            os.makedirs(MOXFIELD_EXPORT_DIR, exist_ok=True)
-            base_name = fmt.safe_filename(meta.get("name") or "deck")
-            suffix = " (with maybeboard)" if export_include_mb else ""
-            out_path = os.path.join(MOXFIELD_EXPORT_DIR, f"{base_name}{suffix}.txt")
-            with open(out_path, "w", encoding="utf-8") as f:
-                f.write(moxfield_text + "\n")
-            st.success(f"Saved to `{os.path.relpath(out_path, db.BASE_DIR)}`")
-
-
-def _render_sheet(conn, deck_id, meta, stats, value, deck_name, color_identity_raw, cover_row):
-    """Printable deck sheet: a big primary button builds it on click (building
-    loads every panel's data and base64-encodes its art, so it isn't done on
-    every rerun), then swaps to a matching download button."""
-    _flag = f"deck_{deck_id}_sheet_ready"
-    _sheet_df = loaders.load_deck_cards_df(conn, deck_id)
-    if _sheet_df.empty:
-        st.caption("No mainboard cards to print yet.")
-    elif not st.session_state.get(_flag):
-        if st.button(
-            "🖨️ Generate printable deck sheet", key=f"deck_{deck_id}_sheet_generate",
-            help="A one-page, Letter-size sheet with stats, charts, art and the full decklist. "
-                 "Open the downloaded file in a browser and print (or save as PDF).",
-        ):
-            st.session_state[_flag] = True
-            st.rerun()
-    else:
-        _commander_names = {n for n in (meta.get("commander"), meta.get("partner")) if n}
-        _priciest = (
-            _sheet_df[~_sheet_df["name"].isin(_commander_names)]
-            .assign(current_price_usd=lambda d: pd.to_numeric(d["current_price_usd"], errors="coerce"))
-            .dropna(subset=["current_price_usd"])
-            .nlargest(3, "current_price_usd")
-        )
-        # embed=True: the sheet is a downloaded file, so its images must be
-        # data: URIs, not app/static/ URLs that only resolve inside the app.
-        _showcase = [{"name": r["name"], "src": cv.card_image_src(r, embed=True)} for _, r in _priciest.iterrows()]
-        sheet_img_src = cv.deck_image_src(cover_row, embed=True) if cover_row is not None else None
-        sheet_html = deck_printout.build_deck_printout_html(
-            meta, stats, value, _sheet_df, sheet_img_src,
-            fmt.deck_color_identity_symbol_urls(color_identity_raw),
-            fmt.deck_accent_gradient(color_identity_raw), fmt.deck_accent_hex(color_identity_raw),
-            loaders.load_deck_rank_list(conn, deck_id, "win_conditions"),
-            loaders.load_deck_rank_list(conn, deck_id, "strengths"),
-            loaders.load_deck_rank_list(conn, deck_id, "weaknesses"),
-            loaders.load_deck_themes(conn, deck_id),
-            _showcase,
-            game_changers=[
-                {"name": r["card_name"], "tag": r["category_label"]}
-                for _, r in loaders.load_deck_game_changers(conn, deck_id).iterrows()
-            ],
-            mana_tags=loaders.load_deck_mana_tag_summary(conn, deck_id),
-            reserved=[
-                {"name": r["card_name"], "price": r["price"]}
-                for _, r in loaders.load_deck_reserved_list_cards(conn, deck_id).iterrows()
-            ],
-            # Turn 0 panel. Only the "included" bucket is printed — the
-            # "almost" (one card away) bucket is a deck-building tool, not
-            # something to read out at the table, so it's left off the
-            # sheet entirely (not even a count). The stored newline columns
-            # are split here so deck_printout stays free of this module's
-            # storage convention.
-            #
-            # combos=None (never checked against Spellbook) omits the panel
-            # rather than showing a misleading "no combos found"; a deck
-            # that HAS been checked gets the list (possibly empty).
-            combos=(
-                [
-                    {
-                        "uses": spellbook.split_list(r["uses"]),
-                        "produces": spellbook.split_list(r["produces"]),
-                        "requires": spellbook.split_list(r["requires"]),
-                        # clean_name() because an all-NULL column comes
-                        # back from pandas as float64 NaN, which is truthy
-                        # and would print "nan" on the sheet — see its
-                        # docstring.
-                        "bracket_tag": spellbook.clean_name(r["bracket_tag"]),
-                        "mana_needed": spellbook.clean_name(r["mana_needed"]),
-                    }
-                    for _, r in loaders.load_deck_combos(conn, deck_id, "included").iterrows()
-                ]
-                if loaders.load_deck_combo_sync(conn, deck_id) else None
-            ),
-        )
-        st.download_button(
-            "⬇️ Download deck sheet (.html)",
-            data=sheet_html.encode("utf-8"),
-            file_name=f"{fmt.safe_filename(deck_name)} - deck sheet.html",
-            mime="text/html",
-            key=f"deck_{deck_id}_sheet_download",
-        )
-
-
-with sheet_slot:
-    _render_sheet(
-        conn, deck_id, meta, stats, value, deck_name, color_identity_raw,
-        cover_rows.iloc[0] if not cover_rows.empty else None,
-    )
-
-
-# Built lazily (UI plan Phase 4): a collapsed st.expander still runs its
-# body, so with on_change="rerun" its .open flag tells us whether to build
-# the export at all. The key keeps it open across reruns and lets tests open it.
-export_box = st.expander("📤 Export", key="deck_export_open", on_change="rerun")
-if export_box.open:
-    with export_box:
-        _render_export(
-            conn, deck_id, meta, stats, value, deck_name, color_identity_raw,
-            cover_rows.iloc[0] if not cover_rows.empty else None,
-        )
 
 def _render_overview(conn, deck_id, meta, deck_name, color_identity_raw):
     """Overview tab: win conditions, optimized mana, Game Changers, Reserved List, build plan."""
@@ -396,8 +260,7 @@ def _render_overview(conn, deck_id, meta, deck_name, color_identity_raw):
     # deck would come from, and what pulling it costs the deck it's in.
     #
     # Rendered as an expander rather than a tab because this page's top-level
-    # sections already are expanders ("Compare all decks", "Export to
-    # Moxfield", "Printable deck sheet"); a lone tab beside them would be the
+    # sections already are expanders; a lone tab beside them would be the
     # odd one out. Expanded by default for a deck actually marked 'brewing',
     # collapsed otherwise — a built deck still gets the panel, since "where
     # are the 4 cards I'm missing" is a fair question for any deck.
@@ -498,25 +361,8 @@ def _render_overview(conn, deck_id, meta, deck_name, color_identity_raw):
                 _render_build_groups(conn, deck_id)
 
             st.divider()
-            _sheet_col, _state_col = st.columns([2, 1])
-
-            # The pull sheet is grouped by location rather than card type,
-            # because you work the box in location order.
-            _pull_html = deck_printout.build_pull_sheet_html(
-                _sourcing,
-                accent_gradient=fmt.deck_accent_gradient(color_identity_raw),
-                meta=meta,
-            )
-            _sheet_col.download_button(
-                f"🖨️ Printable pull sheet ({_to_pull} to pull)",
-                data=_pull_html.encode("utf-8"),
-                file_name=f"{fmt.safe_filename(deck_name)} - pull sheet.html",
-                mime="text/html",
-                key=f"deck_{deck_id}_pull_sheet",
-                disabled=not _to_pull,
-                help="A checklist grouped by where each card is, so one walk through the "
-                     "boxes collects everything. Open it in a browser and print.",
-            )
+            # (The printable pull sheet is a Downloads page export now.)
+            _state_col = st.container()
             if _brewing:
                 # docs/archive/EDIT_FLOW_PLAN.md Phase 5: "Build it" replaces "Mark deck as
                 # built". The cards a brewing deck's edits left unpulled are

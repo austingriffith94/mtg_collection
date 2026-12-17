@@ -64,7 +64,6 @@ import streamlit as st
 
 from dashboard_lib import db, loaders, writes, card_resolver, formatting as fmt, queries as q
 from dashboard_lib import card_view as cv, nav
-from dashboard_lib import moxfield_export as mox
 
 cv.setup_page("Workbench · MTG Dashboard", "🔧")
 
@@ -458,11 +457,7 @@ def _render_supply():
         else:
             st.caption("Every open idea is already owned.")
     if buy["rows"]:
-        st.download_button(
-            "⬇️ Export as text", data=mox.export_buy_list_text(buy),
-            file_name="buy_list.txt", mime="text/plain",
-            key=f"workbench_buy_list_export_{ver}",
-        )
+        # (The buy list's text export is on the Downloads page.)
         _render_bought()
 
 

@@ -35,7 +35,8 @@ mtg_dashboard/
 │   ├── 9_Card_Lookup.py
 │   ├── 10_Advisor.py
 │   ├── 11_Goldfish.py
-│   └── 12_Binder.py
+│   ├── 12_Binder.py
+│   └── 13_Downloads.py
 ├── dashboard_lib/                     # shared library code behind the pages
 │   ├── formatting.py                 # card-type/color/URL/filename helpers (no Streamlit dep)
 │   ├── queries.py                    # read-only sqlite3+pandas queries (no Streamlit dep)
@@ -43,7 +44,9 @@ mtg_dashboard/
 │   ├── writes.py                     # card tags/deck/decklist/shortlist-and-history/collection/game write layer (no Streamlit dep)
 │   ├── card_resolver.py              # find-or-fetch a card for "add a new card" flows (no Streamlit dep)
 │   ├── moxfield_export.py            # Moxfield format — shared by the CLI script and the dashboard (no Streamlit dep)
-│   ├── deck_printout.py              # one-page Letter-size HTML deck sheet, incl. the Turn 0 combo panel (Decks page → "🖨️ Printable deck sheet"; no Streamlit dep)
+│   ├── deck_printout.py              # one-page Letter-size HTML deck sheet, incl. the Turn 0 combo panel (Downloads page; no Streamlit dep)
+│   ├── deck_export.py                # bulk deck exports for the Downloads page: mainboard/shortlist CSVs and the zip (no Streamlit dep)
+│   ├── deck_sheet.py                 # builds one deck's printable sheet from the database; shared by the Decks and Downloads pages
 │   ├── refresh.py                    # refresh Reserved List/Game Changer/legality/price by ID, then prune the collection (no Streamlit dep)
 │   ├── binder.py                     # Binder candidates: stored cards passing the value / Reserved List / Game changer rules, binder.* settings (no Streamlit dep)
 │   ├── game_form.py                  # Commander Game Tracking form resolution/validation (no Streamlit dep, Prompt Pass 7)
@@ -54,7 +57,7 @@ mtg_dashboard/
 │   ├── deck_board.py                 # Moxfield-style Stacks view of a deck + its Shortlist (custom component; JS/CSS in components/)
 │   └── nav.py                        # page registry: sidebar sections, titles, URLs, Home link cards
 ├── tests/                             # pytest suite on an in-memory DB (python -m pytest tests) — see tests/README.md
-├── moxfield_exports/                  # created on first use — .txt files saved from the dashboard
+├── moxfield_exports/                  # created on first use — files saved by the command-line export scripts
 ├── static/                            # served by Streamlit at app/static/ — see static/README.md
 │   └── image_cache/                   # created on first use — one .jpg per printing (sync_images.py),
 │                                       # plus deck_covers/<deck_id>.png for custom deck thumbnails (Deck Editor)
@@ -196,12 +199,24 @@ The sidebar groups the pages into four sections (the list lives in
 
 | Section | Pages |
 |---|---|
-| Browse | Home, Collection, Decks, Card Lookup |
+| Browse | Home, Collection, Decks, Card Lookup, Downloads |
 | Plan | Workbench, Advisor, Land & Color Probability |
 | Edit | Deck Editor, Collection Editor, Card Database, Binder |
 | Play | Commander Game Tracking, Goldfish |
 
 The dashboard currently covers:
+- **Downloads** (Browse → Downloads, `pages/13_Downloads.py`) — bulk export in one
+  place. Choose all decks or a hand-picked list, tick which files you want
+  (mainboard CSV, shortlist CSV, Moxfield text, printable deck sheet and pull sheet
+  `.html`), press **Build download**, and get one `.zip` with a folder per deck.
+  Below that: the Moxfield collection CSV and the Workbench buy list as text. This
+  is the only place exports live; the Decks, Collection and Workbench pages no
+  longer carry export buttons. CSV columns are Count,
+  Name, Edition, Collector Number; the shortlist adds Status (idea/planned),
+  Replaces and Notes. The zip is only built on the button press (the sheets embed
+  card art), and changing the selection hides a stale download. Logic lives in
+  `dashboard_lib/deck_export.py`; the sheet builder `dashboard_lib/deck_sheet.py`
+  is shared with the Decks page.
 - **Home** — headline counts, a link card for every page (grouped like the
   sidebar, with a one-line purpose each), a summary of pending Workbench
   work, a Binder line when stored cards qualify, and image-backed deck tiles (cover image if you've set one, else
@@ -222,10 +237,8 @@ jump to the same deck's other views.
   editable table of exactly the lots the sidebar filters currently show —
   change quantity, foil, location (a dropdown), date acquired, price paid,
   or source, or tick Delete, then save; only rows you actually changed
-  are written. (Changing a filter before saving discards unsaved edits.) A "📋 Export to Moxfield (Collection CSV)" panel
-  generates a Moxfield-compatible collection import CSV — Full Collection
-  or Owned NOT in a deck — downloadable or saved to `moxfield_exports/`
-  (see "Moxfield export" below).
+  are written. (Changing a filter before saving discards unsaved edits.) The Moxfield collection CSV (Full Collection
+  or Owned NOT in a deck) is on the Downloads page (see "Moxfield export" below).
 - **Decks** (still covers the old maybeboard — now the deck's Shortlist — via
   the Board toggle near the bottom) — pick any deck (or arrive pre-selected from a home-page tile)
   for a "Turn 0" summary: commander/partner, colors, bracket, interaction,
@@ -912,7 +925,7 @@ non-basic copy the list needs would come from, in the order you'd work it.
 🔨 Build Plan — 83 non-basics · 4% sleeved
 
   ✅ Already sleeved here        3
-  📦 From the box               13     [printable pull sheet]
+  📦 From the box               13     [pull sheet: Downloads page]
   ❓ Owned, location unknown     54     → Reconcile
   🃏 From another deck          13
        Tuvasa, Prequel to Threevasa   6   ⚠ leaves Tuvasa 6 short
@@ -1045,14 +1058,10 @@ neither can drift from the other.
 
 ### Deck export
 
-**In the dashboard** (Decks page → "📤 Export"
-expander, under the deck value line): shows the formatted list in a code
-box with a one-click copy-to-clipboard icon (hover the box, click the
-icon in the corner), plus a checkbox to include the shortlist (ideas and
-staged swaps) as a separate `// Maybeboard` section, and a "💾 Save to file" button that writes a `.txt` file
-into `moxfield_exports/` in the project folder (named after the deck,
-with " (with maybeboard)" appended when that box is checked, so the two
-variants never overwrite each other).
+**In the dashboard** (Downloads page → Decks → "Moxfield text (.txt)"): one
+`.txt` per chosen deck inside the zip, optionally with the shortlist (ideas and
+staged swaps) as a separate `// Maybeboard` section (the file is then named with
+" (with maybeboard)" appended).
 
 **From the command line**, same output, same underlying formatting logic:
 
@@ -1072,11 +1081,10 @@ Uses the exact printing you own wherever possible (see step 4 above).
 
 ### Collection CSV export
 
-**In the dashboard** (Collection page → "📋 Export to Moxfield (Collection
-CSV)" expander): pick **Full Collection** or **Owned NOT in a deck**, then
-either "⬇️ Download CSV" (browser download) or "💾 Save to file" (writes
-into `moxfield_exports/`, e.g. `moxfield_collection_full.csv` /
-`moxfield_collection_not_in_deck.csv`).
+**In the dashboard** (Downloads page → "Collection and buy list"): "⬇️ Full
+collection (.csv)" or "⬇️ Owned, not in a deck (.csv)", downloaded straight
+from the browser (`moxfield_collection_full.csv` /
+`moxfield_collection_not_in_deck.csv`). The CSV is only built when you click.
 
 **From the command line**, same output:
 

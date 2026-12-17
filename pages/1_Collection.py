@@ -37,7 +37,7 @@ Collection page — browse the full physical collection.
 - Speed (UI plan Phase 4): the browser and the edit table are st.fragments,
   so view/sort/paging and cell edits rerun only that panel (the sidebar
   filters are still full reruns). Grid images are app/static/ URLs, not
-  base64. The Moxfield export is built only while its expander is open.
+  base64. The Moxfield collection CSV export lives on the Downloads page.
 """
 import sys
 import os
@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
 import streamlit as st
 
-from dashboard_lib import db, loaders, writes, card_resolver, formatting as fmt, moxfield_export
+from dashboard_lib import db, loaders, writes, card_resolver, formatting as fmt
 from dashboard_lib import card_view as cv
 from dashboard_lib import queries as q
 
@@ -189,48 +189,10 @@ def render_edit_table(df):
         })
 
 
-def render_moxfield_export():
-    """Moxfield collection CSV export. Only called while its expander is
-    open: building the CSV walks every lot, which is wasted work on every
-    filter change when nobody is exporting (UI plan Phase 4)."""
-    export_scope = st.segmented_control(
-        "Which cards?", ["Full Collection", "Owned NOT in a deck"],
-        key="collection_moxfield_scope",
-        help=(
-            "Moxfield-compatible collection CSV — one row per printing + foil combination "
-            "(quantities summed across any lots sharing that exact printing). 'Owned NOT in a "
-            "deck' only includes printings with zero copies used in any deck's mainboard; "
-            "Tradelist Count is 0 for anything run in a deck either way."
-        ),
-    ) or "Full Collection"
-    export_not_in_deck = export_scope == "Owned NOT in a deck"
-    export_rows = moxfield_export.collection_export_rows(conn, only_not_in_deck=export_not_in_deck)
-    if not export_rows:
-        st.caption("Nothing to export for this scope yet.")
-    else:
-        st.caption(f"{len(export_rows)} printing/foil row(s) ready to export.")
-        export_csv_text = moxfield_export.export_collection_csv_text(conn, only_not_in_deck=export_not_in_deck)
-        scope_suffix = "not_in_deck" if export_not_in_deck else "full"
-        dl_col, save_col = st.columns(2)
-        dl_col.download_button(
-            "⬇️ Download CSV", data=export_csv_text,
-            file_name=f"moxfield_collection_{scope_suffix}.csv", mime="text/csv",
-            key=f"collection_moxfield_dl_{scope_suffix}",
-        )
-        if save_col.button("💾 Save to file", key=f"collection_moxfield_save_{scope_suffix}"):
-            os.makedirs(MOXFIELD_EXPORT_DIR, exist_ok=True)
-            out_path = os.path.join(MOXFIELD_EXPORT_DIR, f"moxfield_collection_{scope_suffix}.csv")
-            with open(out_path, "w", encoding="utf-8", newline="") as f:
-                f.write(export_csv_text)
-            st.success(f"Saved to `{os.path.relpath(out_path, db.BASE_DIR)}`")
-
-
 cv.setup_page("Collection · MTG Dashboard", "📦")
 
 db.require_db()
 conn = db.get_connection()
-
-MOXFIELD_EXPORT_DIR = os.path.join(db.BASE_DIR, "moxfield_exports")
 
 st.title("📦 Collection")
 
@@ -252,15 +214,6 @@ m4.metric("Tracked value", fmt.format_money(coll_summary.get("tracked_value")), 
 m5.metric("Total paid", fmt.format_money(coll_summary.get("total_paid")),
           help="Price paid × quantity across lots that have a Price Paid recorded; "
                "lots with none count as nothing.")
-
-# Built lazily: a collapsed st.expander still runs its body, so with
-# on_change="rerun" its .open flag decides whether to build the export.
-export_box = st.expander(
-    "📋 Export to Moxfield (Collection CSV)", key="collection_export_open", on_change="rerun",
-)
-if export_box.open:
-    with export_box:
-        render_moxfield_export()
 
 # One-time merge (docs/archive/LOT_CONSOLIDATION_PLAN.md Phase 2). Every writer now
 # merges as it goes, so only a database from before that rule has rows

@@ -50,6 +50,8 @@ PAGES = [
              "One deck's summary, mana, combos, prices, history and cards."),
     PageSpec("pages/9_Card_Lookup.py", "CARD LOOKUP", "🔍", "Card_Lookup", "Browse",
              "Everything about one card: printings, lots, decks, plans."),
+    PageSpec("pages/13_Downloads.py", "DOWNLOADS", "⬇️", "Downloads", "Browse",
+             "Bulk-export decks: mainboard and shortlist CSVs, printable sheets."),
     PageSpec("pages/8_Workbench.py", "WORKBENCH", "🔧", "Workbench", "Plan",
              "Pending shortlist work across every deck, conflicts first."),
     PageSpec("pages/10_Advisor.py", "ADVISOR", "🧠", "Advisor", "Plan",

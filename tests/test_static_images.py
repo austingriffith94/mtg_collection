@@ -1,6 +1,6 @@
 """Phase 4 of UI_ACTION_PLAN.md (speed): cached images served by URL from
 static/ instead of base64 in the page, the one-time image_cache/ ->
-static/image_cache/ move, and the lazily built export expanders.
+static/image_cache/ move, and the Downloads page building sheets only on demand.
 
 Pure tests point formatting.STATIC_DIR at a temp folder; AppTest cases
 reuse test_pages_smoke's temp-database fixture (each on its own DB copy,
@@ -159,17 +159,7 @@ def test_collection_grid_links_images_instead_of_embedding(image_db):
     assert "base64" not in html
 
 
-def test_collection_export_is_built_only_when_open(image_db):
-    at = AppTest.from_file(os.path.join(PAGES_DIR, "1_Collection.py"), default_timeout=15)
-    at.run()
-    assert "collection_moxfield_scope" not in [r.key for r in at.segmented_control]
-    at.session_state["collection_export_open"] = True
-    at.run()
-    assert not at.exception
-    assert "collection_moxfield_scope" in [r.key for r in at.segmented_control]
-
-
-def test_deck_export_is_lazy_and_sheet_still_embeds_art(image_db, monkeypatch):
+def test_downloads_sheet_embeds_art_and_is_built_only_on_demand(image_db, monkeypatch):
     from dashboard_lib import deck_printout
 
     seen = {}
@@ -181,16 +171,11 @@ def test_deck_export_is_lazy_and_sheet_still_embeds_art(image_db, monkeypatch):
 
     monkeypatch.setattr(deck_printout, "build_deck_printout_html", spy)
 
-    at = AppTest.from_file(os.path.join(PAGES_DIR, "2_Decks.py"), default_timeout=15)
-    at.session_state["current_deck_id"] = 1
+    at = AppTest.from_file(os.path.join(PAGES_DIR, "13_Downloads.py"), default_timeout=30)
     at.run()
     assert not at.exception
-    assert "image_src" not in seen  # not generated yet: nothing built
-    # The on-screen header links the cover by URL.
-    assert any("app/static/image_cache/deck_covers/1.png" in m.value for m in at.markdown)
-
-    at.session_state["deck_1_sheet_ready"] = True  # what the Generate button sets
-    at.run()
+    assert "image_src" not in seen  # nothing is built until the Build button is pressed
+    at.button(key="downloads_build").click().run()
     assert not at.exception
     # The downloaded sheet must work outside the app, so its art is a data: URI.
     assert seen["image_src"].startswith("data:image/png;base64,")

@@ -1817,3 +1817,29 @@ def test_binder_page_decks_box_lists_deck_copies_but_select_all_skips_them(smoke
     finally:
         st.cache_resource.clear()
         st.cache_data.clear()
+
+
+# ---------------------------------------------------------------- Downloads page
+def test_downloads_builds_a_zip_for_every_deck(smoke_db_path, monkeypatch):
+    import io
+    import zipfile
+    from dashboard_lib import db
+
+    monkeypatch.setattr(db, "DB_PATH", smoke_db_path)
+    st.cache_resource.clear()
+    st.cache_data.clear()
+    at = AppTest.from_file(os.path.join(PAGES_DIR, "13_Downloads.py"), default_timeout=30)
+    at.run()
+    assert not at.exception
+    assert "downloads_zip" not in [b.key for b in at.get("download_button")]   # nothing built yet
+    at.button(key="downloads_build").click().run()
+    assert not at.exception
+    assert "downloads_zip" in [b.key for b in at.get("download_button")]
+    zip_bytes = at.session_state["downloads_built"]["zip"]
+    names = zipfile.ZipFile(io.BytesIO(zip_bytes)).namelist()
+    assert any(n.endswith("- mainboard.csv") for n in names)
+    assert any(n.endswith("- shortlist.csv") for n in names)
+    assert any(n.endswith("- deck sheet.html") for n in names)
+    # Changing the selection hides the now-stale download.
+    at.checkbox(key="downloads_sheet").uncheck().run()
+    assert "downloads_zip" not in [b.key for b in at.get("download_button")]

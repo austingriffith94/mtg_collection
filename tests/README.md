@@ -115,8 +115,8 @@ plus pytest (`pip install -r requirements-dev.txt`):
   `app/static/` URLs on screen and data: URIs only when embedded (the deck
   sheet), the one-time `image_cache/` → `static/image_cache/` move
   (nested files, idempotent, never overwrites), and AppTest checks that the
-  Collection grid carries no base64 and that both export expanders build
-  only when open. Uses a temp `static/`, never the real one.
+  Collection grid carries no base64 and that the Downloads page builds the
+  deck sheet (with embedded art) only when Build is pressed. Uses a temp `static/`, never the real one.
 
 The `add_card` fixture gives every card an `oracle_id` derived from its
 name, so printings sharing a name group together the way real Scryfall data

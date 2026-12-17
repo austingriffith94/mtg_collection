@@ -864,20 +864,17 @@ def _render_cards(conn, deck_id):
     main_df_full = loaders.load_deck_cards_df(conn, deck_id)
 
 
-    board_choice = st.segmented_control(
-        "Board", ["Mainboard", "Shortlist", "Both"], key=f"deck_{deck_id}_board_choice"
-    ) or "Mainboard"
+    # One switch for every view: Table / Image Grid add the Shortlist as rows
+    # (with a Board column), Stacks shows it as the read-only Shortlist
+    # column beside the stacks. It is not a separate "board" picker, so the
+    # View choice below is never lost by flipping it.
+    show_shortlist = st.toggle("Show shortlist", key=f"deck_{deck_id}_show_shortlist")
+    board_choice = "Both" if show_shortlist else "Mainboard"
 
-    shortlist_df = loaders.load_shortlist_df(conn, deck_id)
-
-    if board_choice == "Mainboard":
-        working_df = main_df_full
-    elif board_choice == "Shortlist":
-        working_df = shortlist_df
-    else:
-        m = main_df_full.copy()
-        m["board"] = "Mainboard"
-        b = shortlist_df.copy()
+    m = main_df_full.copy()
+    m["board"] = "Mainboard"
+    if show_shortlist:
+        b = loaders.load_shortlist_df(conn, deck_id).copy()
         b["board"] = "Shortlist"
         for col in ("review_flag", "replace_target", "notes", "status"):
             if col not in m.columns:
@@ -886,14 +883,20 @@ def _render_cards(conn, deck_id):
             if col not in b.columns:
                 b[col] = None
         working_df = pd.concat([m, b], ignore_index=True, sort=False)
+    else:
+        working_df = m
 
-    # Widget keys are namespaced by deck_id + board_choice so switching decks
-    # or boards never tries to restore a filter/group selection that no longer
-    # matches the available options for the new dataframe.
-    scope_key = f"deck_{deck_id}_{board_choice}"
+    # The View / group / sort widgets use a key that does NOT depend on the
+    # toggle, so flipping it keeps the chosen view. "board" is always a
+    # column, so the group options never change under a saved selection.
+    # Filter widgets are keyed by the toggle: their option lists do change
+    # (the Board facet and Shortlist-only facets), and a saved selection that
+    # no longer matches would break.
+    scope_key = f"deck_{deck_id}"
+    filter_key = f"{scope_key}_{board_choice}"
 
     if working_df.empty:
-        st.info(f"No cards in the {board_choice.lower()} for this deck.")
+        st.info("No cards in this deck.")
     else:
         # Grouping files a card once, under its primary tag; the whole
         # strategy_tags text would make "Ramp,Removal" a group of its own.
@@ -906,7 +909,7 @@ def _render_cards(conn, deck_id):
             multi_facets.append(("strategy_tags", "Strategy Tag", None))
 
         single_facets = [("card_type", "Card Type"), ("rarity", "Rarity"), ("set_code", "Set")]
-        if "board" in working_df.columns:
+        if show_shortlist:
             single_facets.append(("board", "Board"))
 
         bool_toggles = [("is_game_changer", "Game Changer")]
@@ -915,7 +918,7 @@ def _render_cards(conn, deck_id):
 
         filtered = cv.render_filter_panel(
             working_df,
-            key_prefix=scope_key,
+            key_prefix=filter_key,
             container=filter_box,
             multi_facets=multi_facets,
             single_facets=single_facets,
@@ -930,7 +933,7 @@ def _render_cards(conn, deck_id):
         if "strategy_tags" in working_df.columns:
             column_config["strategy_tags"] = st.column_config.TextColumn("Strategy Tag", width="small")
             extra_cols.append("strategy_tags")
-        if "board" in working_df.columns:
+        if show_shortlist:
             column_config["board"] = st.column_config.TextColumn("Board", width="small")
             extra_cols.append("board")
         if "status" in working_df.columns:
@@ -949,23 +952,25 @@ def _render_cards(conn, deck_id):
         group_options = [("card_type", "Type"), ("color_display", "Color Identity"), ("rarity", "Rarity")]
         if "strategy_tags" in working_df.columns:
             group_options.append(("primary_tag", "Strategy Tag"))
-        if "board" in working_df.columns:
-            group_options.append(("board", "Board"))
+        group_options.append(("board", "Board"))
 
-        # Stacks (docs/archive/VISUAL_DECK_PLAN.md Phase A) is offered for the Mainboard
-        # only: the board has no notion of Shortlist rows.
-        stacks_renderer = None
-        if board_choice == "Mainboard":
-            def stacks_renderer(df):
-                deck_board.render_deck_board(
-                    df, loaders.load_deck_meta(conn, deck_id),
-                    loaders.load_owned_card_quantities(conn),
-                    key=f"deck_{deck_id}_stacks",
-                    # View only (Phase 5): conn/deck_id feed the "buying" badge,
-                    # leaving the "→ Prosper" one — nothing here can edit.
-                    conn=conn, deck_id=deck_id,
-                    leaving=deck_board.load_board_leaving(conn, deck_id),
-                )
+        # Stacks (docs/archive/VISUAL_DECK_PLAN.md Phase A) draws mainboard cards only; with
+        # the toggle on, the Shortlist rides along as the board's read-only
+        # Shortlist column instead of as stacks.
+        def stacks_rows(df):
+            return df[df["board"] != "Shortlist"]
+
+        def stacks_renderer(df):
+            deck_board.render_deck_board(
+                df, loaders.load_deck_meta(conn, deck_id),
+                loaders.load_owned_card_quantities(conn),
+                key=f"deck_{deck_id}_stacks",
+                # View only (Phase 5): conn/deck_id feed the "buying" badge,
+                # leaving the "→ Prosper" one — nothing here can edit.
+                conn=conn, deck_id=deck_id,
+                shortlist=deck_board.load_board_shortlist(conn, deck_id) if show_shortlist else None,
+                leaving=deck_board.load_board_leaving(conn, deck_id),
+            )
 
         cv.render_browser(
             filtered,
@@ -974,6 +979,7 @@ def _render_cards(conn, deck_id):
             column_config=column_config,
             extra_table_cols=extra_cols,
             stacks_renderer=stacks_renderer,
+            stacks_rows=stacks_rows,
         )
 
 

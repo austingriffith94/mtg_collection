@@ -761,7 +761,7 @@ def render_filter_panel(
 # ------------------------------------------------------------------
 @st.fragment
 def render_browser(df, key_prefix, group_options, column_config, extra_table_cols=None, columns_per_row=5,
-                   stacks_renderer=None):
+                   stacks_renderer=None, stacks_rows=None):
     """
     A fragment (UI plan Phase 4): changing the view, grouping, sort, page
     size or page reruns only this browser, not the whole page. A fragment
@@ -783,6 +783,9 @@ def render_browser(df, key_prefix, group_options, column_config, extra_table_col
                    but the (already-applied) filters still narrow `df`. It's
                    a callable, not an import, because deck_board imports this
                    module. Opt-in so the Collection page is unchanged.
+    stacks_rows: optional callable(df) -> df narrowing the rows the Stacks
+                   view draws and counts (the Decks page drops Shortlist rows,
+                   which the board shows in its own column).
     """
     if df.empty:
         st.info("No cards match the current filters.")
@@ -793,6 +796,8 @@ def render_browser(df, key_prefix, group_options, column_config, extra_table_col
     view = ctrl1.segmented_control("View", views, key=f"{key_prefix}_view") or "Table"
 
     if view == "Stacks":
+        if stacks_rows:
+            df = stacks_rows(df)
         st.caption(f"{len(df)} card row(s) shown")
         stacks_renderer(df)
         return

@@ -341,7 +341,7 @@ def test_decks_page_stacks_view(smoke_db_path, tmp_path, monkeypatch):
             assert not at.exception, deck_id
             if deck_id != 1:
                 continue  # the empty deck shows "no cards" instead of a browser
-            view = at.segmented_control(key="deck_1_Mainboard_view")
+            view = at.segmented_control(key="deck_1_view")
             assert "Stacks" in view.options
             _forget_deck_board()
             view.set_value("Stacks").run()
@@ -402,7 +402,7 @@ def test_decks_page_groups_a_two_tag_card_under_its_primary(smoke_db_path, tmp_p
         at = AppTest.from_file(os.path.join(PAGES_DIR, "2_Decks.py"), default_timeout=15)
         at.session_state["current_deck_id"] = 1
         at.run()
-        at.multiselect(key="deck_1_Mainboard_groupby").set_value(["Strategy Tag"]).run()
+        at.multiselect(key="deck_1_groupby").set_value(["Strategy Tag"]).run()
         assert not at.exception
         labels = [e.label for e in at.expander]
         assert any(label.startswith("Strategy Tag: Zebra ") for label in labels), labels

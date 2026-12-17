@@ -61,7 +61,7 @@ plus pytest (`pip install -r requirements-dev.txt`):
   two lines, one success list for more, warnings and errors alongside). Page adoption is covered by
   `test_pages_smoke.py` (rename, Shortlist add, game delete, Workbench contention drop, Location catalog).
 - `test_edit_flow.py` — docs/archive/EDIT_FLOW_PLAN.md Phase 1: one scenario run through every entry point that can
-  express it (add bar write, each Board op, the Mainboard table save, `apply_change()`'s three shapes),
+  express it (add bar write, each Board op, `apply_change()`'s three shapes),
   each on a fresh database, asserting they leave the same list and collection. Then the rules one at a
   time: a Box copy before the buy list, never another deck's copy, splitting a lot, −1 on an
   under-sleeved deck, printing swaps, basic lands, Undo putting each copy back (and deleting a purchase's

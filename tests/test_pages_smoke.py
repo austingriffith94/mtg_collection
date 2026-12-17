@@ -681,7 +681,7 @@ def test_deck_editor_shortlist_add_idea_shows_toast_after_finish_edit(smoke_db_p
         at.run()
         at.text_input(key="editor_1_sl_add_name").set_value("Sol Ring")  # already a known card, no network
         _forget_deck_board()
-        submit = next(b for b in at.button if b.label == "➕ Add to shortlist")
+        submit = next(b for b in at.button if b.label == "➕ Add idea to shortlist")
         submit.click().run()
         assert not at.exception
         assert sqlite3.connect(path).execute(
@@ -831,46 +831,6 @@ def test_deck_editor_add_bar_skips_the_picker_for_a_basic_land(smoke_db_path, tm
         assert sqlite3.connect(path).execute(
             "SELECT quantity FROM deck_cards WHERE deck_id=3 AND scryfall_id='swamp-1'").fetchone() == (4,)
         assert "Swamp ×4: basic land — not tracked in the collection" in [t.body for t in at.toast]
-    finally:
-        st.cache_resource.clear()
-        st.cache_data.clear()
-
-
-def test_deck_editor_mainboard_save_lists_every_move_in_a_dialog(smoke_db_path, tmp_path, monkeypatch):
-    # Three sleeved cards deleted in one save: three moves, so a dialog
-    # grouped by from → to rather than a pile of toasts.
-    from dashboard_lib import db
-
-    extra = []
-    for i, name in enumerate(("Mind Stone", "Fellwar Stone", "Thought Vessel"), start=10):
-        extra += [
-            f"INSERT INTO cards (scryfall_id, name, set_code, collector_number, oracle_id, type_line, cmc)"
-            f" VALUES ('rock-{i}', '{name}', 'cmd', '{i}', 'oracle-{i}', 'Artifact', 2)",
-            f"INSERT INTO deck_cards (deck_id, scryfall_id, quantity) VALUES (3, 'rock-{i}', 1)",
-            f"INSERT INTO collection (scryfall_id, quantity, location) VALUES ('rock-{i}', 1, 'Empty Deck')",
-        ]
-    path = _signet_db(smoke_db_path, tmp_path, extra)
-    monkeypatch.setattr(db, "DB_PATH", path)
-    st.cache_resource.clear()
-    st.cache_data.clear()
-    try:
-        at = AppTest.from_file(os.path.join(PAGES_DIR, "4_Deck_Editor.py"), default_timeout=15)
-        at.session_state["current_deck_id"] = 3
-        _forget_deck_board()
-        at.run()
-        at.session_state["editor_3_main_editor"] = {
-            "edited_rows": {i: {"Delete": True} for i in range(3)}, "added_rows": [], "deleted_rows": [],
-        }
-        _forget_deck_board()
-        at.button(key="editor_3_main_save").click().run()
-        assert not at.exception
-        for i in (10, 11, 12):
-            assert _location_of(path, f"rock-{i}") == ["Box"]
-        text = "\n".join(m.value for m in at.markdown)
-        assert "**Empty Deck → Box**" in text
-        for name in ("Mind Stone", "Fellwar Stone", "Thought Vessel"):
-            assert f"- {name}" in text
-        assert [t.body for t in at.toast] == ["Updated 3 card(s)."]
     finally:
         st.cache_resource.clear()
         st.cache_data.clear()
@@ -1253,37 +1213,6 @@ def test_deck_editor_add_bar_refuses_an_empty_location_and_writes_nothing(smoke_
         assert sqlite3.connect(path).execute("SELECT COUNT(*) FROM deck_cards WHERE deck_id=3").fetchone() == (0,)
         assert sqlite3.connect(path).execute(
             "SELECT COUNT(*) FROM collection WHERE scryfall_id='fresh-1'").fetchone() == (0,)
-    finally:
-        st.cache_resource.clear()
-        st.cache_data.clear()
-
-
-def test_deck_editor_mainboard_save_puts_removed_copies_where_picked(smoke_db_path, tmp_path, monkeypatch):
-    from dashboard_lib import db
-
-    path = _signet_db(smoke_db_path, tmp_path, LANDS_BOX + [
-        "INSERT INTO deck_cards (deck_id, scryfall_id, quantity) VALUES (3, 'arcane-sign-1', 1)",
-        "UPDATE collection SET location = 'Empty Deck' WHERE scryfall_id = 'arcane-sign-1'",
-    ])
-    monkeypatch.setattr(db, "DB_PATH", path)
-    st.cache_resource.clear()
-    st.cache_data.clear()
-    try:
-        at = AppTest.from_file(os.path.join(PAGES_DIR, "4_Deck_Editor.py"), default_timeout=15)
-        at.session_state["current_deck_id"] = 3
-        _forget_deck_board()
-        at.run()
-        at.selectbox(key="editor_3_main_dest").select("Lands Box")
-        at.session_state["editor_3_main_editor"] = {
-            "edited_rows": {0: {"Delete": True}}, "added_rows": [], "deleted_rows": [],
-        }
-        _forget_deck_board()
-        at.button(key="editor_3_main_save").click().run()
-        assert not at.exception
-        assert _location_of(path, "arcane-sign-1") == ["Lands Box"]
-        assert "Arcane Signet: Empty Deck → Lands Box" in [t.body for t in at.toast]
-        assert sqlite3.connect(path).execute(
-            "SELECT dest_location FROM deck_changes WHERE deck_id=3").fetchone() == ("Lands Box",)
     finally:
         st.cache_resource.clear()
         st.cache_data.clear()

@@ -10,10 +10,9 @@ mainboard: the Stacks view with a card menu (+1 / −1 / Remove / Move to
 Shortlist / Tags…), the add bar, a stats strip and a one-level Undo, plus a
 Shortlist rail to pair an idea with a card to cut, unpair it, apply it, add
 it with no cut, or drop it (apply is the same as the Shortlist tab's;
-availability is checked across every deck, as on the Workbench). The
-Mainboard tab keeps its table for changing many quantities at once.
+availability is checked across every deck, as on the Workbench).
 
-Every list edit here — Board, add bar, Mainboard table, applying a
+Every list edit here — Board, add bar, applying a
 Shortlist swap — also moves the physical copies the same way
 (docs/archive/EDIT_FLOW_PLAN.md Phase 1: writes.sleeve_into_deck / unsleeve_from_deck),
 and a pop-up names each copy moved. A brewing deck's edits change its
@@ -42,8 +41,7 @@ Phase 5: while a deck is brewing the Board shows a "🔨 Build it" banner (the
 same preview dialog as the Decks page's Build Plan), because a brew's edits
 change its list only. Where each job lives: the Board edits one deck (adds,
 sources, swaps, removals); the Workbench is the cross-deck view (conflicts,
-linked pairs, buys, reconcile); the Mainboard tab is for changing many
-quantities at once; the Shortlist tab keeps its tables for bulk notes,
+linked pairs, buys, reconcile); the Shortlist tab keeps its tables for bulk notes,
 review flags, quantities and sources, plus History. The Decks page and Card
 Lookup only view.
 
@@ -186,7 +184,7 @@ if deck_id is not None:
     nav.render_deck_links("Deck_Editor")
 
 # ------------------------------------------------------------------
-# Add a card — shared by the Board and Mainboard tabs (one flow, not two
+# Add a card — used by the Board (one flow, not two
 # copies): resolve locally or via Scryfall, then add it to the mainboard
 # through writes.add_deck_card(), which also sleeves the copies by the
 # Auto rule (docs/archive/EDIT_FLOW_PLAN.md Phase 1: a free copy from storage first,
@@ -268,7 +266,7 @@ def _add_idea_to_deck_shortlist(deck_id, name, set_code, number, qty, source=Non
     except ValueError as exc:
         return None, str(exc)
     return (
-        f"Added {resolved_name}{f' ×{qty}' if qty > 1 else ''} to the shortlist"
+        f"Added {resolved_name}{f' ×{qty}' if qty > 1 else ''} to the shortlist as an idea"
         + (" (fetched fresh from Scryfall)" if was_new else "")
         + (f". {source_location}'s copy is promised to this deck until you apply or drop it."
            if source == "deck" else "."),
@@ -324,7 +322,7 @@ def _render_add_card_form(deck_id, key_prefix, on_added=None, allow_shortlist=Fa
     if allow_shortlist:
         btn_main, btn_idea, _ = st.columns([1, 1, 3])
         add_main = btn_main.button("➕ Add to mainboard", key=f"{key_prefix}_add_btn")
-        add_idea = btn_idea.button("💡 Add to shortlist", key=f"{key_prefix}_add_idea_btn")
+        add_idea = btn_idea.button("💡 Add to shortlist as idea", key=f"{key_prefix}_add_idea_btn")
         if add_idea:
             message, err = _add_idea_to_deck_shortlist(
                 deck_id, name.strip(), set_code.strip(), number.strip(), int(qty), source, source_location)
@@ -415,8 +413,8 @@ def _board_fragment(deck_id):
     )
 
 
-(tab_board, tab_info, tab_themes, tab_cardtags, tab_main, tab_shortlist) = st.tabs(
-    ["🃏 Board", "Deck Info", "Themes", "Card Tags", "Mainboard", "Shortlist"],
+(tab_board, tab_info, tab_themes, tab_cardtags, tab_shortlist) = st.tabs(
+    ["🃏 Board", "Deck Info", "Themes", "Card Tags", "Shortlist"],
     key="deck_editor_tabs",
 )
 
@@ -926,52 +924,6 @@ with tab_cardtags:
                     cv.finish_edit({"message": f"Updated {tag_type} tags on {changed} card(s)."})
 
 # ------------------------------------------------------------------
-# Mainboard
-# ------------------------------------------------------------------
-with tab_main:
-    if deck_id is None:
-        nav.render_empty_state("No decks yet — use **➕ Create a new deck** in the sidebar to start.")
-    else:
-        _render_add_card_form(deck_id, f"editor_{deck_id}_main")
-
-        st.divider()
-        st.markdown("**Edit / remove mainboard cards**")
-        main_df = loaders.load_deck_cards_df(conn, deck_id)
-        if main_df.empty:
-            st.caption("No mainboard cards yet.")
-        else:
-            main_rows = [
-                {"scryfall_id": r["scryfall_id"], "Card": r["name"], "Qty": int(r["quantity"]), "Delete": False}
-                for _, r in main_df.iterrows()
-            ]
-            main_editor_df = pd.DataFrame(main_rows)
-            main_edited = st.data_editor(
-                main_editor_df,
-                column_config={
-                    "Card": st.column_config.TextColumn("Card", disabled=True),
-                    "Qty": st.column_config.NumberColumn("Qty", min_value=0, step=1),
-                    "Delete": st.column_config.CheckboxColumn("Delete"),
-                },
-                column_order=["Card", "Qty", "Delete"],
-                hide_index=True, width="stretch",
-                key=f"editor_{deck_id}_main_editor",
-            )
-            main_dest = cv.render_dest_picker(q.storage_locations(conn), key=f"editor_{deck_id}_main_dest")
-            if st.button("💾 Save mainboard changes", key=f"editor_{deck_id}_main_save"):
-                main_updates = {}
-                for _, row in main_edited.iterrows():
-                    if row["Delete"]:
-                        main_updates[row["scryfall_id"]] = 0
-                    else:
-                        main_updates[row["scryfall_id"]] = int(row["Qty"]) if pd.notna(row["Qty"]) else 0
-                try:
-                    changed, moves = writes.bulk_update_deck_cards(conn, deck_id, main_updates, dest=main_dest)
-                except ValueError as exc:
-                    st.error(str(exc))
-                else:
-                    cv.finish_edit({"message": f"Updated {changed} card(s).", "moves": moves})
-
-# ------------------------------------------------------------------
 # Shortlist (Workbench rework, Phase 1) — replaces the separate Maybeboard
 # and Swap Manager tabs, which were two halves of one workflow: a card
 # you're considering, and the swap that would bring it in. Backed by the
@@ -1120,6 +1072,7 @@ with tab_shortlist:
             cv.finish_edit(cv.result_from_lines(flash or [], moves=moves or []))
 
         st.caption(
+            "The Shortlist holds **ideas** and **planned** swaps. "
             "A card moves **idea → planned → applied**, or gets **dropped**.",
             help=(
                 "Ideas can be cards you own or don't, and needn't name what they'd replace yet. "
@@ -1129,7 +1082,7 @@ with tab_shortlist:
 
         # ---------------- Add an idea ----------------
         st.markdown(
-            "**Add an idea**",
+            "**Add an idea to the shortlist**",
             help="Set code + collector number picks an exact printing; leave them blank to match by name.",
         )
         with st.form(f"editor_{deck_id}_shortlist_add_form", clear_on_submit=True):
@@ -1148,7 +1101,7 @@ with tab_shortlist:
                 fmt.source_choices(None, q.storage_locations(conn), other_deck_names),
                 key=f"editor_{deck_id}_sl_add_source", container=f5)
             sl_notes = f6.text_input("Notes (optional)", key=f"editor_{deck_id}_sl_add_notes")
-            sl_submit = st.form_submit_button("➕ Add to shortlist")
+            sl_submit = st.form_submit_button("➕ Add idea to shortlist")
         if sl_submit:
             if not sl_name.strip() and not (sl_set.strip() and sl_num.strip()):
                 st.warning("Enter a card name, or a set code + collector number.")
@@ -1179,7 +1132,7 @@ with tab_shortlist:
                         fetched = " (fetched fresh from Scryfall)" if was_new else ""
                         taken = (f" {sl_source_location}'s copy is promised to this deck until you apply "
                                  "or drop it." if sl_source == "deck" else "")
-                        _refresh([f"✅ Added {resolved_name}{f' ×{int(sl_qty)}' if sl_qty > 1 else ''} to the shortlist{fetched}.{taken}"])
+                        _refresh([f"✅ Added {resolved_name}{f' ×{int(sl_qty)}' if sl_qty > 1 else ''} to the shortlist as an idea{fetched}.{taken}"])
 
         # ---------------- Ideas ----------------
         st.divider()
@@ -1416,7 +1369,7 @@ with tab_shortlist:
                 st.caption("Nothing applied or dropped yet.")
             else:
                 st.caption(
-                    "Swaps you applied here, cards added or removed on the Mainboard tab, and ideas "
+                    "Swaps you applied here, cards added or removed on the Board, and ideas "
                     "you dropped. Times are UTC."
                 )
                 hist = history_df.sort_values(["resolved_at", "change_id"], ascending=False)

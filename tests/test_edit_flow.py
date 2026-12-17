@@ -3,7 +3,7 @@
 The point of the phase is that the same intent leaves the collection in the
 same state whichever page it started on. So the core tests here are tables:
 one scenario, run once through every entry point that can express it (the
-add bar's write, each Board op, the Mainboard table's bulk save, and
+add bar's write, each Board op, and
 apply_change()'s three shapes), each on its own fresh database, and the
 resulting deck list + collection compared across all of them.
 
@@ -107,7 +107,6 @@ def _add_board_idea(c, g):
 
 ADD_PATHS = {
     "add bar": lambda c, g: writes.add_deck_card(c, g, RING, 1),
-    "Mainboard table": lambda c, g: writes.bulk_update_deck_cards(c, g, {RING: 1})[1],
     "Board add on an idea": _add_board_idea,
     "Board set_qty": lambda c, g: _board(c, g, op="set_qty", id=RING, qty=1)["moves"],
     "apply_change pure add": lambda c, g: writes.apply_change(c, _planned(c, g, add=RING))["moves"],
@@ -142,7 +141,6 @@ def test_adding_a_card_leaves_the_same_collection_from_every_path(fresh, world, 
 
 REMOVE_PATHS = {
     "remove_deck_card (Workbench drop)": lambda c, g: writes.remove_deck_card(c, g, RING),
-    "Mainboard table": lambda c, g: writes.bulk_update_deck_cards(c, g, {RING: 0})[1],
     "Board remove": lambda c, g: _board(c, g, op="remove", id=RING)["moves"],
     "Board −1 from 1": lambda c, g: _board(c, g, op="dec", id=RING)["moves"],
     "Board to Shortlist": lambda c, g: _board(c, g, op="to_shortlist", id=RING)["moves"],
@@ -174,7 +172,6 @@ def _swap_on_board(c, g):
 SWAP_PATHS = {
     "apply_change swap": lambda c, g: writes.apply_change(c, _planned(c, g, add=RING, remove=BLADE))["moves"],
     "remove + add": _swap_by_hand,
-    "Mainboard table": lambda c, g: writes.bulk_update_deck_cards(c, g, {BLADE: 0, RING: 1})[1],
     "Board remove + add": _swap_on_board,
 }
 

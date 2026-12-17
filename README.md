@@ -626,7 +626,7 @@ It's deck-scoped, backed by the `deck_changes` table (see "Deck change
 lifecycle" below), and has four parts:
 
 1. **Add an idea** — by name or exact set + collector number, resolved the
-   same way as the Mainboard tab (local `cards` table first, a live
+   same way as the Board's add bar (local `cards` table first, a live
    Scryfall lookup for a card the dashboard hasn't seen). An idea can be a
    card you don't own, and doesn't have to name what it would replace yet.
 2. **Ideas** — a table with each idea's availability (not owned / in
@@ -648,7 +648,7 @@ lifecycle" below), and has four parts:
    swap replaces the cut card's *whole row*, so cutting a basic that's in
    the deck ×5 for one card removes all five — set Qty to match.
 4. **History** — what you applied, what you added or removed on the
-   Mainboard tab, and what you dropped, newest first. A dropped idea can be
+   Board, and what you dropped, newest first. A dropped idea can be
    restored.
 
 Dropping is deliberate: a rejected idea is kept rather than deleted, so a
@@ -682,7 +682,7 @@ place, and gives each deck a real change history to line up against its
 win/loss record.
 
 Hand edits are in that history too: adding or removing a card on the Board
-or the Mainboard tab logs an `applied` row, and so does a quantity change
+logs an `applied` row, and so does a quantity change
 (Swamp ×4 → ×5), logged as the difference with a note like
 `quantity 4 → 5` so it doesn't read as a new card joining the deck.
 
@@ -697,7 +697,7 @@ any more. See `docs/archive/IMPLEMENTATION_PLAN.md` for the phase-by-phase plan 
 Since [docs/archive/EDIT_FLOW_PLAN.md](docs/archive/EDIT_FLOW_PLAN.md) Phase 1, changing a deck's
 list moves the physical copies right away, the same way wherever you make
 the edit: the Board (+1, −1, Remove, Move to Shortlist, Add to deck,
-Apply), the add bar, the Mainboard table, applying planned swaps on the
+Apply), the add bar, applying planned swaps on the
 Shortlist tab or the Workbench, and the Workbench's contention "Drop".
 
 - **A card joins (or goes up in quantity):** copies already sleeved in the
@@ -733,7 +733,7 @@ Reconcile only shows real drift.
 Since [docs/archive/EDIT_FLOW_PLAN.md](docs/archive/EDIT_FLOW_PLAN.md) Phase 2, "Auto" is the default
 rather than the only choice.
 
-- **Comes from.** The add bar (Board and Mainboard tabs), the Shortlist's
+- **Comes from.** The add bar (Board tab), the Shortlist's
   *Add an idea* form and its Ideas / Planned tables have a **Comes from**
   picker: **Auto** (the rule above) or a storage Location. Once the typed card
   is in your database, only Locations that hold a free copy are offered, with

@@ -356,7 +356,7 @@ def test_apply_changes_links_an_unresolved_row_through_the_resolver(conn, deck, 
 
 
 # ------------------------------------------------------------------
-# Hand edits on the Mainboard tab are logged too
+# Hand edits on the Board are logged too
 # ------------------------------------------------------------------
 
 def test_adding_a_card_to_the_mainboard_logs_an_applied_row(conn, deck, add_card):

@@ -760,7 +760,7 @@ DECK_SIZE = 100            # Commander; the strip compares the card count to it
 CURVE_BUCKETS = 8          # mana values 0..6 and a "7+" bucket
 # Scope of the rerun after a board edit. "app" follows UI plan Phase 4's rule
 # (a write inside a fragment ends in a full rerun) and matters here: the
-# Mainboard tab's data_editor would otherwise keep stale quantities and its
+# other tabs' data_editors would otherwise keep stale quantities and their
 # Save would write them back over the edit. See docs/archive/VISUAL_DECK_PLAN.md.
 BOARD_RERUN_SCOPE = "app"
 

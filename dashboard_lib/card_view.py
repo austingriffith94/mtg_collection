@@ -266,7 +266,7 @@ def render_dest_picker(locations, key, container=None, label="Removed copies go 
 
 
 def show_moves(moves):
-    """One or two moves are toasts; more (a Mainboard table save, an apply
+    """One or two moves are toasts; more (an apply
     batch) open a dialog listing every move, grouped by from → to."""
     if len(moves) <= 2:
         for move in moves:

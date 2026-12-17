@@ -795,7 +795,7 @@ def delete_deck(conn, deck_id, clear_collection_locations=True):
 # Mainboard (deck_cards)
 #
 # add_deck_card / remove_deck_card / bulk_update_deck_cards are the
-# hand-edit paths (the Board, the add bar, the Mainboard table). Each one
+# hand-edit paths (the Board and the add bar). Each one
 # records an 'applied' row in deck_changes for every change to the list —
 # a join, a removal, or (Phase 0) a quantity change logged as the
 # difference — so a deck's history covers more than swaps. The
@@ -3453,7 +3453,7 @@ def sleeve_purchases(conn, offers):
 # one queued swap from the Deck Editor's Swap Manager tab. Card resolution
 # (name/set/number -> scryfall_id, including a live Scryfall lookup for
 # a brand-new card) happens at the call site via card_resolver, same
-# division of responsibility as the Mainboard tab's own "Add a card"
+# division of responsibility as the add bar's own "Add a card"
 # flow — this function only takes already-resolved printings and does
 # the actual deck/collection writes.
 # ------------------------------------------------------------------

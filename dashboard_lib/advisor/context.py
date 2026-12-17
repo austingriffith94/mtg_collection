@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from .. import queries as q
+from .. import brackets, queries as q
 
 ROLES = ("ramp", "draw", "removal", "wipe", "tutor", "counter", "land")
 
@@ -36,13 +36,10 @@ DEFAULT_CANDIDATE_CAP = 60
 # rest alternate between deck fit and role-filling (see _select_candidates).
 COMBO_CANDIDATE_SLOTS = 10
 
-# Brackets (decks.bracket, the user's own score) where a two-card combo is
-# generally against the bracket's spirit: completers get no slots here and
-# guard.py warns if the model suggests one anyway. Advisory, never a block.
-LOW_COMBO_BRACKETS = (1, 2)
-
-# Most Game Changers a deck of this bracket should run. No entry = no limit.
-GAME_CHANGER_LIMITS = {1: 0, 2: 0, 3: 3}
+# Bracket limits (Game Changers, fast mana, two-card combos) live in
+# dashboard_lib/brackets.py. They are advisory: in a bracket that bars
+# two-card combos, completers get no candidate slots and guard.py warns if the
+# model suggests one anyway; guard.py also warns past the Game Changer limits.
 
 # Most tags the model may give a card in one layer.
 MAX_TAGS_PER_CARD = 2
@@ -140,11 +137,16 @@ class CardFact:
     locations: list = field(default_factory=list)
     available: bool = True
     game_changer: bool = False
+    gc_category: str | None = None   # Scryfall's game_changer_category, for a Game Changer
     # Candidates only: the 'almost' combos (context dicts) this card finishes.
     completes_combos: list = field(default_factory=list)
     fit: float = 0.0              # Candidates only: deck_profile score
     is_basic: bool = False
     scryfall_ids: list = field(default_factory=list)   # the printings behind this entry
+
+    @property
+    def is_fast_mana_game_changer(self):
+        return self.game_changer and self.gc_category == brackets.FAST_MANA_CATEGORY
 
 
 @dataclass
@@ -164,8 +166,14 @@ class DeckContext:
         return [c.name for c in self.candidates]
 
     @property
-    def low_combo_bracket(self):
-        return self.stats.get("bracket") in LOW_COMBO_BRACKETS
+    def rules(self):
+        """brackets.BracketRules for the deck's bracket, None when it isn't set."""
+        return brackets.rules_for(self.stats.get("bracket"))
+
+    @property
+    def combos_barred(self):
+        """True when the deck's bracket bars two-card combos (brackets 1-3)."""
+        return bool(self.rules) and not self.rules.two_card_combos
 
     def included_combos(self):
         return [c for c in self.combos if c["category"] == "included"]
@@ -199,6 +207,7 @@ def _card_from_row(r, **kw):
         mana_cost=r.get("mana_cost") or "", cmc=float(r.get("cmc") or 0),
         oracle_text=r.get("oracle_text") or "",
         price=r.get("current_price_usd"), game_changer=bool(r.get("is_game_changer")),
+        gc_category=r.get("game_changer_category"),
         is_basic=bool(r.get("is_basic_land")), scryfall_ids=[r["scryfall_id"]],
         roles=mechanical_roles(r.get("oracle_text"), r.get("type_line")), **kw)
 
@@ -231,6 +240,7 @@ def compute_stats(meta, cards, win_row=None):
         "roles": {k: v for k, v in roles.items() if k != "land"},
         "bracket": meta.get("bracket"), "color_identity": meta.get("color_identity"),
         "game_changers": sum(1 for c in cards if c.game_changer),
+        "fast_mana_game_changers": sum(1 for c in cards if c.is_fast_mana_game_changer),
         "total_price_usd": round(sum((c.price or 0) * c.quantity for c in cards), 2),
         "games_played": (win_row or {}).get("games_played", 0),
         "win_rate": (win_row or {}).get("win_rate"),
@@ -348,7 +358,7 @@ def candidate_pool(conn, meta, in_deck_keys, cap=DEFAULT_CANDIDATE_CAP, cards=()
     df = pd.read_sql_query(
         """SELECT c.scryfall_id, c.oracle_id, c.name, c.type_line, c.mana_cost, c.cmc,
                   c.color_identity, c.oracle_text, c.current_price_usd, c.is_game_changer,
-                  col.location
+                  c.game_changer_category, col.location
            FROM collection col JOIN cards c ON c.scryfall_id = col.scryfall_id
            WHERE c.commander_legal = 1 AND c.is_basic_land = 0 AND c.oracle_text IS NOT NULL""",
         conn)
@@ -376,7 +386,8 @@ def candidate_pool(conn, meta, in_deck_keys, cap=DEFAULT_CANDIDATE_CAP, cards=()
     profile = deck_profile(cards, out, goals)
     for card in out:
         card.fit = _fit(card, profile)
-    combo_cards = [] if meta.get("bracket") in LOW_COMBO_BRACKETS else sorted(
+    rules = brackets.rules_for(meta.get("bracket"))
+    combo_cards = [] if rules and not rules.two_card_combos else sorted(
         (c for c in out if c.completes_combos),
         key=lambda c: (not c.available, -max(x["popularity"] for x in c.completes_combos), c.name))
     return _select_candidates(out, combo_cards, cap)
@@ -385,16 +396,18 @@ def candidate_pool(conn, meta, in_deck_keys, cap=DEFAULT_CANDIDATE_CAP, cards=()
 def _deck_card_facts(conn, deck_id, meta):
     """The deck's mainboard as CardFacts, one per printing."""
     df = q.deck_cards_dataframe(conn, deck_id)
-    oracle = {}
+    oracle, gc_category = {}, {}
     if len(df):
         marks = ",".join("?" * len(df))
-        oracle = dict(conn.execute(
-            f"SELECT scryfall_id, oracle_id FROM cards WHERE scryfall_id IN ({marks})",
-            list(df["scryfall_id"])).fetchall())
+        for sid, oracle_id, category in conn.execute(
+                f"SELECT scryfall_id, oracle_id, game_changer_category FROM cards WHERE scryfall_id IN ({marks})",
+                list(df["scryfall_id"])).fetchall():
+            oracle[sid], gc_category[sid] = oracle_id, category
     commanders = {front_face(n) for n in (meta.get("commander"), meta.get("partner")) if n}
     cards = []
     for r in _records(df):
         r["oracle_id"] = oracle.get(r["scryfall_id"])
+        r["game_changer_category"] = gc_category.get(r["scryfall_id"])
         cards.append(_card_from_row(r, quantity=int(r["quantity"] or 1),
                                     is_commander=front_face(r["name"]) in commanders))
     return cards

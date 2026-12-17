@@ -231,6 +231,9 @@ def to_card_row(data):
         # Commander Bracket Game Changers list and updates automatically
         # as Scryfall's data changes, no manual seed list to maintain.
         "is_game_changer": 1 if data.get("game_changer") else 0,
+        # Its subcategory (combo / fastmana / disruption / advantage / tutor),
+        # also Scryfall's own field; absent on cards that aren't Game Changers.
+        "game_changer_category": (data.get("game_changer_category") or None) if data.get("game_changer") else None,
         # Also pulled live from Scryfall's `reserved` field — no manual
         # list to maintain here either.
         "is_reserved": 1 if data.get("reserved") else 0,

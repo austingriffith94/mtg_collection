@@ -1,12 +1,15 @@
 """
 Card Database page — whole-database, card-name-keyed reference data that
-isn't scoped to any one deck: Game Changer categories, optimized-mana
-tags, and a Scryfall data refresh across every card already tracked.
+isn't scoped to any one deck: the Game Changers list, optimized-mana tags,
+and a Scryfall data refresh across every card already tracked.
 
-The Game Changers and Mana Tags tabs show the WHOLE hand-maintained list
-(the tag tables), not just names that happen to have a `cards` row. Each
-has ownership / tag / "needs attention" filters, a Delete column, an "add by
-name" form, and a "fetch card data" button for names with no card row.
+The Game Changers tab is read-only: the list and each card's category come
+straight from Scryfall (cards.is_game_changer / game_changer_category), so a
+Card Data refresh is how it follows Wizards' updates. The Mana Tags tab shows
+the WHOLE hand-maintained list (the mana_tags table), not just names that
+happen to have a `cards` row, with ownership / tag / "needs attention"
+filters, a Delete column, an "add by name" form, and a "fetch card data"
+button for names with no card row.
 The Card Data tab also has a "Clean up" panel
 listing stale rows (unreferenced cards, tags for cards no longer in a deck,
 orphaned image files) with a confirm step before anything is deleted.
@@ -41,9 +44,9 @@ conn = db.get_connection()
 st.title("🗄️ Card Database")
 cv.how_it_works(
     "Everything here writes straight to the database.",
-    "**Game Changers** lists every name on your custom list plus every card Scryfall flags as a "
-    "Game Changer — whether or not it's in your collection. *Scryfall says* flags entries that "
-    "Scryfall no longer lists. *Owned* sums collection quantity across all printings; *In decks* "
+    "**Game Changers** lists every card in your database that Scryfall flags as a Game Changer, "
+    "with Scryfall's own category — run a Card Data refresh to pick up Wizards' latest changes. "
+    "*Owned* sums collection quantity across all printings; *In decks* "
     "counts how many of your decks currently run the card.",
 )
 
@@ -67,8 +70,8 @@ def _split_labels(raw):
 
 
 def _render_reference_list(cfg):
-    """Shared body of the Game Changers / Mana Tags tabs: the tag table is
-    the list, `cards` only decorates it (see queries._tag_list_overview)."""
+    """Body of the Mana Tags tab: the tag table is the list, `cards` only
+    decorates it (see queries.mana_tags_overview)."""
     pre = cfg["prefix"]
     col_label, tags_col = cfg["noun"], cfg["tags_col"]
     df = cfg["load"](conn)
@@ -76,7 +79,7 @@ def _render_reference_list(cfg):
 
     st.caption(
         f"{len(df)} name(s) on this list · {len(unlinked)} with no card data yet "
-        f"(no art" + (" or Scryfall status" if cfg["has_flag"] else "") + ")."
+        f"(no art)."
     )
 
     with st.expander("➕ Add a card by name"):
@@ -103,8 +106,8 @@ def _render_reference_list(cfg):
         if not card_resolver.scryfall_available():
             st.caption("Install the `requests` package to fetch card data for the unlinked names.")
         elif st.button(f"🌐 Fetch card data for {len(unlinked)} unlinked name(s)", key=f"{pre}_fetch_btn",
-                       help="Looks each name up on Scryfall (network) so it gets art and a Game Changer "
-                            "flag. Only runs when you press this."):
+                       help="Looks each name up on Scryfall (network) so it gets art. "
+                            "Only runs when you press this."):
             bar = st.progress(0.0)
             fetched, failed = card_resolver.fetch_missing_names(
                 conn, unlinked, progress_callback=lambda i, n, _name: bar.progress(i / n))
@@ -153,22 +156,18 @@ def _render_reference_list(cfg):
                              or (r["image_uri"] if pd.notna(r["image_uri"]) else None),
                 "Card": r["name"],
             }
-            if cfg["has_flag"]:
-                row["Scryfall says"] = r["scryfall_status"]
             row[col_label] = r[tags_col]
             row["Status"] = r["ownership"]
             row["Owned"] = int(r["owned_qty"])
             row["In decks"] = int(r["deck_count"])
             row["Delete"] = False
             rows.append(row)
-        order = ["image_uri", "Card"] + (["Scryfall says"] if cfg["has_flag"] else []) + [
-            col_label, "Status", "Owned", "In decks", "Delete"]
+        order = ["image_uri", "Card", col_label, "Status", "Owned", "In decks", "Delete"]
         edited = st.data_editor(
             pd.DataFrame(rows),
             column_config={
                 "image_uri": st.column_config.ImageColumn("Art", width="small"),
                 "Card": st.column_config.TextColumn("Card", disabled=True),
-                "Scryfall says": st.column_config.TextColumn("Scryfall says", disabled=True),
                 col_label: st.column_config.TextColumn(f"{col_label} (comma-separated)"),
                 "Status": st.column_config.TextColumn("Status", disabled=True),
                 "Owned": st.column_config.NumberColumn("Owned", disabled=True),
@@ -194,16 +193,8 @@ def _render_reference_list(cfg):
             })
 
 
-GC_CFG = {
-    "prefix": "editor_gc", "noun": "Categories", "tags_col": "categories", "has_flag": True,
-    "load": loaders.load_game_changers_overview,
-    "set_tags": writes.set_game_changer_tags, "get_map": writes.get_game_changer_tags_map,
-    "bulk_set": writes.bulk_set_game_changer_tags, "delete_names": writes.delete_game_changer_names,
-    "attn_help": "No card data, tagged but Scryfall no longer flags it, or Scryfall flags it but "
-                 "it has no category.",
-}
 MT_CFG = {
-    "prefix": "editor_mt", "noun": "Tags", "tags_col": "tags", "has_flag": False,
+    "prefix": "editor_mt", "noun": "Tags", "tags_col": "tags",
     "load": loaders.load_mana_tags_overview,
     "set_tags": writes.set_mana_tags, "get_map": writes.get_mana_tags_map,
     "bulk_set": writes.bulk_set_mana_tags, "delete_names": writes.delete_mana_tag_names,
@@ -213,71 +204,71 @@ MT_CFG = {
 tab_gc, tab_manatags, tab_carddata = st.tabs(["Game Changers", "Mana Tags", "Card Data"], key="carddb_tabs")
 
 # ------------------------------------------------------------------
-# Game Changers — card_name-keyed (NOT deck-scoped), across every card
-# in the database that's either Scryfall-flagged or already carries a
-# custom category. Categories come from a master catalog (add/remove
-# below), same pattern as the Themes catalog above.
+# Game Changers — read-only. The list and each card's category are
+# Scryfall's own (cards.is_game_changer / game_changer_category), copied in
+# by every card fetch and Card Data refresh, so there is nothing to
+# maintain here; it covers the cards already in the database.
 # ------------------------------------------------------------------
 with tab_gc:
-    @st.dialog("⚙️ Manage the master category list")
-    def _manage_gc_catalog_dialog():
-        """Phase 5: was an inline st.expander."""
+    gc_df = loaders.load_game_changers_overview(conn)
+    if gc_df.empty:
+        st.info("No Game Changers in the database yet. Run a Card Data refresh, or add cards to a deck.")
+    else:
+        uncategorized = int(gc_df["needs_attention"].sum())
         st.caption(
-            "Adding/removing here only changes what's offered below — it never touches any "
-            "card's existing category assignments."
+            f"{len(gc_df)} Game Changer(s) among the cards in your database."
+            + (f" {uncategorized} have no category yet — run a Card Data refresh." if uncategorized else "")
         )
-        gc_catalog = loaders.load_game_changer_categories(conn)
-        new_gc_category = st.text_input("New category name", key="editor_gc_catalog_add")
-        if st.button("➕ Add to master list", key="editor_gc_catalog_add_btn"):
-            if new_gc_category.strip():
-                writes.add_game_changer_category(conn, new_gc_category.strip())
-                cv.finish_edit({"message": f"Added '{new_gc_category.strip()}' to the master list.",
-                                "reference": True})
-            else:
-                st.warning("Enter a category name.")
+        g1, g2, g3 = st.columns([2, 2, 3])
+        gc_search = g1.text_input("Search by card name", key="editor_gc_search")
+        gc_own = g2.selectbox("Ownership", OWNERSHIP_FILTERS, key="editor_gc_f_own")
+        gc_labels = sorted({v for v in gc_df["category_label"] if v})
+        gc_picked = g3.multiselect("Category", gc_labels, key="editor_gc_f_cat")
 
-        if gc_catalog:
-            gc_catalog_remove = st.selectbox(
-                "Remove from master list", gc_catalog, key="editor_gc_catalog_remove"
-            )
-            if st.button("🗑️ Remove from master list", key="editor_gc_catalog_remove_btn"):
-                writes.remove_game_changer_category(conn, gc_catalog_remove)
-                cv.finish_edit({"message": f"Removed '{gc_catalog_remove}' from the master list.",
-                                "reference": True})
-        else:
-            st.caption("Master category list is empty.")
+        scoped = gc_df
+        if gc_search:
+            scoped = scoped[scoped["name"].str.contains(gc_search, case=False, na=False, regex=False)]
+        if gc_own == "Owned":
+            scoped = scoped[scoped["owned_qty"] > 0]
+        elif gc_own == "In a deck":
+            scoped = scoped[scoped["deck_count"] > 0]
+        elif gc_own == "Not owned":
+            scoped = scoped[scoped["owned_qty"] == 0]
+        if gc_picked:
+            scoped = scoped[scoped["category_label"].isin(gc_picked)]
+        st.caption(f"Showing {len(scoped)} of {len(gc_df)}.")
 
-        if st.button("Close", key="editor_gc_catalog_close"):
-            cv.close_dialog("editor_gc_catalog_dialog")
-            st.rerun()
-
-    if st.button("⚙️ Manage the master category list", key="editor_gc_catalog_open"):
-        cv.open_dialog("editor_gc_catalog_dialog")
-    if cv.dialog_is_open("editor_gc_catalog_dialog"):
-        _manage_gc_catalog_dialog()
-
-    st.divider()
-
-    _render_reference_list(GC_CFG)
+        gc_rows = []
+        for _, r in scoped.iterrows():
+            local = r["local_image_path"] if pd.notna(r["local_image_path"]) else None
+            gc_rows.append({
+                "image_uri": (fmt.local_image_url(local) if local else None)
+                             or (r["image_uri"] if pd.notna(r["image_uri"]) else None),
+                "Card": r["name"], "Category": r["category_label"], "Status": r["ownership"],
+                "Owned": int(r["owned_qty"]), "In decks": int(r["deck_count"]),
+            })
+        st.dataframe(
+            pd.DataFrame(gc_rows),
+            column_config={"image_uri": st.column_config.ImageColumn("Art", width="small")},
+            hide_index=True, width="stretch",
+        )
 
 # ------------------------------------------------------------------
 # Mana Tags (Prompt Pass 12 / prompt5.txt) — card_name-keyed (NOT
-# deck-scoped), across every card in the database, same pattern as Game
-# Changers above. Unlike Game Changers, mana_tags has no Scryfall-derived
-# flag to seed candidates from (it's 100% hand-curated — Fast, Dual,
+# deck-scoped), across every card in the database. mana_tags has no
+# Scryfall-derived source (it's 100% hand-curated — Fast, Dual,
 # Shockland, Fetch, Ritual, Mana Doubler, Medallion, Moxen, etc.), so a
 # dedicated "tag a card" search comes first, letting you assign a tag to
 # ANY card in the database (not just ones that already have one); the
 # overview table below it only ever shows cards that already carry at
-# least one tag, exactly like Game Changers' overview does for its own
-# candidate set.
+# least one tag.
 # ------------------------------------------------------------------
 with tab_manatags:
     st.caption(
         "Optimized-mana categories (Fast, Dual, Shockland, Fetch, Ritual, …), shown per deck on the Decks page.",
         help=(
             "Reconstructs the old 'Optimized Mana' footnote. Card-name-keyed across your "
-            "whole database, not deck-scoped, same as Game Changers."
+            "whole database, not deck-scoped."
         ),
     )
 
@@ -324,8 +315,8 @@ with tab_manatags:
         "**Tag a card**",
         help=(
             "Search any card in your database and assign its optimized-mana tags — this is the "
-            "only way to give a card its FIRST tag, since (unlike Game Changers) there's no "
-            "Scryfall flag to seed the list below from."
+            "only way to give a card its FIRST tag, since there's no Scryfall data to "
+            "seed the list below from."
         ),
     )
     mt_search = st.text_input("Search for a card by name", key="editor_mt_search_add")
@@ -390,6 +381,8 @@ with tab_carddata:
             lines.append("Newly flagged Reserved List: " + ", ".join(summary["newly_reserved"]))
         if summary["newly_game_changer"]:
             lines.append("Newly flagged Game Changer: " + ", ".join(summary["newly_game_changer"]))
+        if summary["removed_game_changer"]:
+            lines.append("No longer a Game Changer: " + ", ".join(summary["removed_game_changer"]))
         if summary.get("binder_new"):
             _n = len(summary["binder_new"])
             lines.append(f"{_n} stored card{'' if _n == 1 else 's'} now qualif{'ies' if _n == 1 else 'y'} "
@@ -424,7 +417,7 @@ with tab_carddata:
         help=(
             "Stale rows nothing uses. Hidden by default — each group lists exactly what will go "
             "and needs its confirm box ticked first. Apart from blank lots, a card used by a lot, "
-            "deck, shortlist, tag or one of your Game Changer / Mana Tag lists is never listed."
+            "deck, shortlist, tag or your Mana Tag list is never listed."
         ),
     )
     orphans = q.orphan_report(conn)

@@ -232,8 +232,8 @@ jump to the same deck's other views.
   tutors, win/loss record, deck value, and how many of its cards
   are physically sleeved in it; an optional custom cover-image thumbnail;
   win conditions/strengths/weaknesses; directly under that, optimized-mana
-  summary, a Game Changers table showing your own category tag (drift vs.
-  Scryfall highlighted), and a Reserved List table showing each card's
+  summary, a Game Changers table showing Scryfall's category for each card,
+  and a Reserved List table showing each card's
   current price; then themes, mana curve (grouped/colored W, U, B, R, G,
   Multi-color, Colorless), type breakdown, strategy tag breakdown; a
   **Combos** panel backed by Commander Spellbook (see "Commander Spellbook
@@ -354,15 +354,13 @@ jump to the same deck's other views.
   mode instead, so you can filter and edit in the same view.
 - **Card Database** — whole-database, card-name-keyed reference data, not
   scoped to any one deck, no CSV editing required:
-  - **Game Changers** — your whole custom list plus every
-    Scryfall-flagged card, whether or not it's in your database (names with
-    no card data show without art; a *Scryfall says* column flags entries
-    Scryfall no longer lists). Filter by ownership, category or "needs
-    attention", delete stale names, add a name directly, fetch missing card
-    data. The Mana Tags tab works the same way. Edit categories
-    per card (picked from a master category dropdown you manage, same
-    pattern as Themes), and see at a glance how many copies you own and
-    how many of your decks currently run it.
+  - **Game Changers** — read-only: every card in your database that
+    Scryfall flags as a Game Changer, with Scryfall's own category
+    (Disruption, Tutors, Resource Advantage, Permanent Fast Mana, Combo
+    Pieces). Filter by ownership or category, and see how many copies you own
+    and how many of your decks run each one. Nothing to maintain: run a Card
+    Data refresh to follow Wizards' list changes. The Mana Tags tab, by
+    contrast, is your own hand-kept list.
   - **Card Data** — re-fetches every card already in your database by its
     permanent Scryfall ID and refreshes its Reserved List flag, Game
     Changer flag, Showcase/Borderless flags, Commander legality, and
@@ -510,11 +508,11 @@ database is current, so it's safe to run on every launch. This is how
 Pass 1), and how the Phase 2 additions below did the same:
 `cards.is_showcase`/`is_borderless`/`edhrec_salt`,
 `decks.cover_image_path`, `game_participants.player_name`, plus two new
-tables (`theme_catalog`, `game_changer_category_catalog`) that get
-seeded — once, the first time they're created on your database — from
-whatever's already in `deck_themes`/`game_changer_tags`, so your existing
-theme and category assignments show up as dropdown options immediately
-rather than starting from an empty list. Any future schema addition would
+tables (`theme_catalog` and, since retired, `game_changer_category_catalog`)
+that got seeded — once, the first time they were created on your database —
+from whatever was already in `deck_themes`, so your existing theme
+assignments showed up as dropdown options immediately rather than starting
+from an empty list. Any future schema addition would
 follow the same pattern (see `_SCHEMA_UPGRADES` / `_SCHEMA_TABLE_UPGRADES`
 / `_SCHEMA_VIEW_UPGRADES` in `queries.py`).
 
@@ -538,41 +536,74 @@ and updates just these fields — Reserved List, Game Changer, Commander
 legality, and price — without touching anything else. Worth running
 occasionally as general upkeep.
 
-Your own list (categorized as Combo/Mana/Power/Stax-Unfun/Tutor/Value)
-lives in a separate `game_changer_tags` table, edited on the Card
-Database page, giving you the sub-category detail Scryfall's flat boolean
-doesn't provide. The Game Changers tab cross-checks the two — anything
-where they disagree is flagged, e.g.:
-
-- **In your list, Scryfall says no** — your list may be ahead of a recent
-  Scryfall data update, or the card may have been reviewed off the list.
-- **Scryfall says yes, not in your list** — a card WotC added that your
-  categorization hasn't caught up to yet; worth adding a category tag.
+Each Game Changer's subcategory is Scryfall's `game_changer_category`,
+stored in `cards.game_changer_category` by the same fetch and refresh
+(`combo`, `fastmana`, `disruption`, `advantage`, `tutor`; shown as Combo
+Pieces, Permanent Fast Mana, Disruption, Resource Advantage and Tutors by
+`dashboard_lib/brackets.py`). The hand-kept `game_changer_tags` table this
+replaced (Dec 2026) is gone: the schema upgrade drops it (and the old
+category catalog) from existing databases. A card Wizards removes from the list loses its flag
+and category on the next refresh, and the refresh summary names it ("No
+longer a Game Changer"); one that was just added shows up as newly flagged.
 
 There's no equivalent custom sub-categorization for the Reserved List —
 Scryfall's boolean is the whole story there, shown per-deck on the Decks
 & Maybeboard page's Turn 0 panel and filterable on the Collection page.
 
-Query both together for a deck:
+Query a deck's Game Changers with their categories:
 
 ```sql
-SELECT card_name, scryfall_flag, custom_tag
+SELECT card_name, category
 FROM deck_game_changers dgc
 JOIN decks d ON d.deck_id = dgc.deck_id
 WHERE d.name = 'Vilis, Blood ATM';
 ```
 
+## Commander brackets
+
+`decks.bracket` is your own 1–5 score (0 or blank = not set). The rules for
+each bracket live in `dashboard_lib/brackets.py`, from Wizards' Dec 14, 2026
+update, and drive the advisor's warnings and the names shown in the Deck
+Editor, Decks page and deck sheet:
+
+| Bracket | Game Changers | Fast-mana Game Changers | Two-card combos |
+|---|---|---|---|
+| 1 Exhibition | none | none | no |
+| 2 Battlecruiser | none | none | no |
+| 3 Clash | up to 3 | none | no |
+| 4 High-Power | up to 6 | up to 3 | yes |
+| 5 Unlimited | no limit | no limit | yes |
+
+The limits are advisory (a warning on an advisor suggestion, never a block).
+Not modelled: "no mass land denial" and "no more than one extra turn", which
+can't be read reliably off a card list. When Wizards revises the rules, edit
+`BRACKET_RULES` there; the list of Game Changers needs no edit (see above).
+
+**Bracket floor.** Under a deck's bracket, in the Deck Editor and on the
+Decks page, a caption shows the *floor*: the lowest bracket the deck's
+current cards fit, with the reason ("4 · High-Power, because 1 fast-mana Game
+Changer (limit 0) doesn't fit bracket 3"). It is shown even when no bracket
+is set, as a suggestion, and it is a minimum only: cards can't show that a
+deck is more powerful than its list. Counts are Game Changers, fast-mana ones
+(Scryfall's category) and two-card combos from the cached Commander
+Spellbook results; a deck never synced with Spellbook says its combos weren't
+counted. When a set bracket is below the floor, a warning names what is over.
+In the Deck Editor, a toast also appears when a render finds the deck worse
+than the last one in the session (a new Game Changer, fast mana or combo, or a
+higher floor), whichever way the cards changed. The deck printout has none of
+this.
+
 ## Optimized mana sources
 
 The `mana_tags` table holds (Fast, Dual, Shockland,
-Fetch, Ritual, Mana Doubler, Medallion, Moxen, etc.) — same static,
-name-keyed pattern as Game Changers, no Scryfall calls needed. As of
-Prompt Pass 12, it also has an in-dashboard editor — the Card Database
-page's **Mana Tags** tab, mirroring the Game Changers tab's master-catalog +
-bulk-edit pattern (a `mana_tag_catalog` table backs the tag dropdown),
+Fetch, Ritual, Mana Doubler, Medallion, Moxen, etc.) — static and
+name-keyed, no Scryfall calls needed. As of Prompt Pass 12, it also has an
+in-dashboard editor — the Card Database page's **Mana Tags** tab, with a
+master-catalog + bulk-edit pattern (a `mana_tag_catalog` table backs the
+tag dropdown),
 plus a card-name search to assign a first-ever tag to any card in the
-database (mana_tags has no Scryfall-derived flag the way Game Changers
-does, so nothing else seeds a brand-new candidate card). Reconstructs the
+database (mana_tags has no Scryfall-derived source, so nothing else
+seeds a brand-new candidate card). Reconstructs the
 old "Optimized Mana" PDF footnote dynamically, per deck:
 
 ```sql
@@ -1184,7 +1215,7 @@ cards newly qualify. Settings live in the `app_settings` table; dismissals in
 ## Editable data
 
 Deck names/metadata, mainboard, maybeboard, themes, collection lots, card
-tags, Game Changer categories, and (Prompt Pass 12) mana tags are all
+tags, and (Prompt Pass 12) mana tags are all
 editable directly in the dashboard (Deck Editor and Card Database pages —
 there's no separate Tag Editor page anymore; it was folded into Deck
 Editor's Card Tags tab). (EDHREC salt scores used to be hand-editable here

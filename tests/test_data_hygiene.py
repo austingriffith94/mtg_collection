@@ -17,27 +17,28 @@ def _tag(conn, table, name, tag):
 
 # ------------------------------ overviews ------------------------------
 def test_tagged_name_without_card_row_still_listed(conn):
-    _tag(conn, "game_changer_tags", "Ghost Card", "Combo")
-    df = queries.game_changers_overview(conn)
+    _tag(conn, "mana_tags", "Ghost Card", "Fast")
+    df = queries.mana_tags_overview(conn)
     row = df[df["name"] == "Ghost Card"].iloc[0]
     assert not row["has_card"]
-    assert row["scryfall_status"] == "unknown (no card data)"
-    assert row["categories"] == "Combo"
+    assert row["tags"] == "Fast"
     assert row["needs_attention"]
     assert row["ownership"] == "Not owned"
 
 
-def test_untagged_scryfall_flagged_card_listed_and_tagged_unflagged_marked(conn, add_card):
-    flagged = add_card("Flagged Card")
-    conn.execute("UPDATE cards SET is_game_changer = 1 WHERE scryfall_id=?", (flagged,))
-    add_card("Yuriko")  # is_game_changer defaults to 0 -> Scryfall no longer flags it
-    _tag(conn, "game_changer_tags", "Yuriko", "Power")
+def test_game_changers_overview_follows_scryfall(conn, add_card):
+    """The list is the Scryfall-flagged cards, with Scryfall's category; no table to maintain."""
+    tutor = add_card("Entomb")
+    conn.execute("UPDATE cards SET is_game_changer=1, game_changer_category='tutor' WHERE scryfall_id=?", (tutor,))
+    fresh = add_card("Mana Drain")  # flagged, but no refresh has filled its category in yet
+    conn.execute("UPDATE cards SET is_game_changer=1 WHERE scryfall_id=?", (fresh,))
+    add_card("Yuriko")  # not a Game Changer: not listed
     df = queries.game_changers_overview(conn).set_index("name")
-    assert df.loc["Flagged Card", "scryfall_status"] == "flagged"
-    assert df.loc["Flagged Card", "categories"] == ""
-    assert df.loc["Flagged Card", "needs_attention"]  # flagged, nothing categorised it
-    assert df.loc["Yuriko", "scryfall_status"] == "not flagged"
-    assert df.loc["Yuriko", "needs_attention"]        # tagged, Scryfall disagrees
+    assert list(df.index) == ["Entomb", "Mana Drain"]
+    assert df.loc["Entomb", "category_label"] == "Tutors"
+    assert not df.loc["Entomb", "needs_attention"]
+    assert df.loc["Mana Drain", "category_label"] == ""
+    assert df.loc["Mana Drain", "needs_attention"]  # refresh to fill the category in
 
 
 def test_overview_counts_and_ownership(conn, add_card):
@@ -54,6 +55,7 @@ def test_overview_counts_and_ownership(conn, add_card):
 def test_empty_overviews_have_columns(conn):
     assert queries.game_changers_overview(conn).empty
     assert queries.mana_tags_overview(conn).empty
+    assert "category_label" in queries.game_changers_overview(conn).columns
 
 
 # ------------------------------ list deletes ------------------------------
@@ -110,7 +112,7 @@ def test_delete_orphan_cards_refuses_referenced(conn, add_card):
     listed = add_card("Listed")
     _make_deck(conn)
     conn.execute("INSERT INTO deck_cards (deck_id, scryfall_id, quantity) VALUES (1, ?, 1)", (in_deck,))
-    _tag(conn, "game_changer_tags", "Listed", "Combo")
+    _tag(conn, "mana_tags", "Listed", "Fast")
     assert queries.orphan_report(conn)["unreferenced_cards"]["scryfall_id"].tolist() == [lonely]
     deleted = writes.delete_orphan_cards(conn, [lonely, in_deck, listed])
     assert deleted == [(lonely, "Lonely")]
@@ -177,7 +179,6 @@ def test_card_database_page_lists_unlinked_names_and_cleans_up(tmp_path, monkeyp
     with open(os.path.join(PROJECT_ROOT, "schema.sql"), encoding="utf-8") as f:
         c.executescript(f.read())
     c.execute("INSERT INTO cards (scryfall_id, name, set_code, collector_number) VALUES ('s1','Stray','x','1')")
-    c.execute("INSERT INTO game_changer_tags (card_name, tag) VALUES ('Ghost', 'Combo')")
     c.execute("INSERT INTO mana_tags (card_name, tag) VALUES ('Ghost Rock', 'Fast')")
     c.commit()
     c.close()
@@ -188,16 +189,16 @@ def test_card_database_page_lists_unlinked_names_and_cleans_up(tmp_path, monkeyp
         at = AppTest.from_file(os.path.join(PROJECT_ROOT, "pages", "6_Card_Database.py"), default_timeout=30)
         at.run()
         assert not at.exception
-        # Each list tab counts its one tagged-but-cardless name.
-        assert sum("1 name(s) on this list · 1 with no card data" in c.value for c in at.caption) == 2
+        # The Mana Tags tab counts its one tagged-but-cardless name.
+        assert sum("1 name(s) on this list · 1 with no card data" in c.value for c in at.caption) == 1
         # Clean up: the stray card is listed; delete needs the confirm box.
         assert at.button(key="carddb_clean_unreferenced_cards_btn").disabled
         at.checkbox(key="carddb_clean_unreferenced_cards_ok").set_value(True).run()
         at.button(key="carddb_clean_unreferenced_cards_btn").click().run()
         assert not at.exception
         assert sqlite3.connect(path).execute("SELECT COUNT(*) FROM cards").fetchone()[0] == 0
-        # Tag lists untouched by the cleanup.
-        assert sqlite3.connect(path).execute("SELECT COUNT(*) FROM game_changer_tags").fetchone()[0] == 1
+        # The tag list is untouched by the cleanup.
+        assert sqlite3.connect(path).execute("SELECT COUNT(*) FROM mana_tags").fetchone()[0] == 1
     finally:
         st.cache_resource.clear()
         st.cache_data.clear()

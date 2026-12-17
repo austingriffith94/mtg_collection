@@ -59,6 +59,10 @@ def main():
         print(f"\nNewly flagged Game Changer ({len(summary['newly_game_changer'])}):")
         for n in summary["newly_game_changer"]:
             print(f"  - {n}")
+    if summary["removed_game_changer"]:
+        print(f"\nNo longer a Game Changer ({len(summary['removed_game_changer'])}):")
+        for n in summary["removed_game_changer"]:
+            print(f"  - {n}")
     if summary.get("binder_new"):
         print(f"\nNow qualify for the Binder ({len(summary['binder_new'])}):")
         for n in summary["binder_new"]:

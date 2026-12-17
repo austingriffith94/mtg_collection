@@ -105,18 +105,22 @@ relying on cost comparisons, since both change.
   already in the deck, free copies first, capped at 60 (the cap keeps the enum
   and prompt small). Candidates sleeved in another deck are flagged, not hidden.
   The 60 are chosen by `_select_candidates`: up to 10 cards one piece short of a
-  combo (none in brackets 1–2), then turns between best deck fit and the role
+  combo (none in brackets 1–3, which bar two-card combos), then turns between best deck fit and the role
   order. Fit is `deck_profile`, a word-frequency comparison in plain Python: a
   relevance hint with no card knowledge, so it can miss a card or promote one
   that only shares wording.
 - **Violations vs warnings.** A violation means a fact in the answer is wrong:
   it unverifies the item and triggers the retry. A warning is a true fact about
-  what the swap does (breaks a combo, passes the Game Changer limit); the
+  what the swap does (breaks a combo, passes the Game Changer or fast-mana
+  limit); the
   suggestion can still be right, so it does neither.
 - **Bracket limits are advisory.** `decks.bracket` is the user's own score, and
-  `GAME_CHANGER_LIMITS` and `LOW_COMBO_BRACKETS` in `context.py` follow the
-  published bracket guidance as of 2026-11, taken from secondary guides. Change
-  them there if the rules or your table differ.
+  `BRACKET_RULES` in `dashboard_lib/brackets.py` follows Wizards' Dec 14, 2026
+  bracket update (Game Changer and fast-mana limits, whether two-card combos
+  are allowed). Change it there if the rules or your table differ. Which cards
+  are Game Changers, and which are fast mana, comes from Scryfall
+  (`cards.is_game_changer` / `game_changer_category`), refreshed with Card Data.
+  Not modelled: mass land denial and the one-extra-turn limit.
 - **Past rejections are deliberately not fed back.** Dropped Shortlist ideas stay
   out of the prompt so the advice doesn't just reinforce old decisions; a card
   rejected once can become right later.

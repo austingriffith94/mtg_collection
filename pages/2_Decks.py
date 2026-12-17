@@ -93,11 +93,8 @@ identity. A page-wide accent CSS pass (card_view.inject_deck_accent_css())
 recolors this page's dividers/expander/sidebar edge with the deck's own
 color-identity gradient/hex (dashboard_lib.formatting.deck_accent_gradient()/
 deck_accent_hex()) so the page isn't flat black-and-white. The Game
-Changers table's "Status" column (Scryfall-flag-vs-your-tag mismatch
-indicator) is gone too — Card and Your tag only, per that prompt's
-instruction 4; queries.deck_game_changers() itself still computes
-`status` (a harmless, additive, page-content-only change — nothing else
-in the codebase reads that column).
+Changers table shows Card and Scryfall's Category (Dec 2026 bracket update;
+it used to show a hand-kept tag).
 """
 import sys
 import os
@@ -107,7 +104,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
 import streamlit as st
 
-from dashboard_lib import db, loaders, writes, formatting as fmt, moxfield_export, deck_printout
+from dashboard_lib import bracket_notice, brackets, db, loaders, writes, formatting as fmt, moxfield_export, deck_printout
 from dashboard_lib import queries as q, spellbook
 from dashboard_lib import card_view as cv, nav, deck_board
 
@@ -175,7 +172,7 @@ sheet_slot = st.container()
 # Turn 0 stat grid
 # ------------------------------------------------------------------
 def _out_of_5(value):
-    """Bracket and Interaction are both 0-5 scores; show the scale so the number means something."""
+    """Interaction is a 0-5 score; show the scale so the number means something."""
     return "—" if value is None else f"{value} / 5"
 
 
@@ -183,7 +180,9 @@ meta_col1, meta_col2, meta_col3, meta_col4 = st.columns(4)
 meta_col1.markdown(f"**Commander**\n\n{meta.get('commander') or '—'}")
 meta_col2.markdown(f"**Partner**\n\n{meta.get('partner') or '—'}")
 meta_col3.markdown(f"**Colors**\n\n{fmt.deck_color_identity_display(meta.get('color_identity'))}")
-meta_col4.markdown(f"**Bracket**\n\n{_out_of_5(meta.get('bracket'))}")
+meta_col4.markdown(f"**Bracket**\n\n{brackets.bracket_label(meta.get('bracket')) if meta.get('bracket') else '—'}")
+
+bracket_notice.render_bracket_status(conn, deck_id, meta.get("bracket"))
 
 meta_col5, meta_col6, meta_col7 = st.columns(3)
 meta_col5.markdown(f"**Interaction**\n\n{_out_of_5(meta.get('interaction'))}")
@@ -276,7 +275,7 @@ def _render_sheet(conn, deck_id, meta, stats, value, deck_name, color_identity_r
             loaders.load_deck_themes(conn, deck_id),
             _showcase,
             game_changers=[
-                {"name": r["card_name"], "tag": r["custom_tag"]}
+                {"name": r["card_name"], "tag": r["category_label"]}
                 for _, r in loaders.load_deck_game_changers(conn, deck_id).iterrows()
             ],
             mana_tags=loaders.load_deck_mana_tag_summary(conn, deck_id),
@@ -369,20 +368,11 @@ def _render_overview(conn, deck_id, meta, deck_name, color_identity_raw):
             st.caption("No optimized-mana tags matched for this deck.")
 
     with gc_col:
-        st.markdown("**Game Changers**", help="Cards flagged as Game Changers in this deck, with your own category tag.")
+        st.markdown("**Game Changers**", help="Cards flagged as Game Changers in this deck, with Scryfall's category.")
         gc_df = loaders.load_deck_game_changers(conn, deck_id)
         if not gc_df.empty:
             st.dataframe(
-                # scryfall_flag was already omitted from display in Prompt
-                # Pass 4 (every row here is already Game-Changer-flagged or
-                # custom-tagged, so the raw Scryfall boolean only ever showed
-                # a static "1"); Prompt Pass 10 (prompt3.txt instruction 4)
-                # drops the derived "Status" column too, per that prompt's
-                # "only display the Card Name and its associated Tag" —
-                # queries.deck_game_changers() itself still computes status
-                # (a harmless additive column nothing else reads), only this
-                # page's own display was simplified.
-                gc_df.rename(columns={"card_name": "Card", "custom_tag": "Your tag"})[["Card", "Your tag"]],
+                gc_df.rename(columns={"card_name": "Card", "category_label": "Category"})[["Card", "Category"]],
                 hide_index=True, width="stretch",
             )
         else:

@@ -39,7 +39,8 @@
 //                   deck has (the picker shows when there are two or more).
 //                   Each card's `layers` is {tag_type: labels, primary first};
 //                   the first label is the card's primary. "Tag" grouping
-//                   draws a card in every stack whose label it carries.
+//                   draws a card in every stack whose label it carries,
+//                   the commander included (no "Commander" stack there).
 //   type_order    stack order for "Type"
 //   editable      true on the Deck Editor's Board tab only
 //
@@ -163,9 +164,11 @@ function groupByColor(cards) {
 function buildStacks(cards, groupBy, typeOrder, tagsOf) {
   const commanders = cards.filter(c => c.flags.commander);
   const rest = cards.filter(c => !c.flags.commander);
+  // Tag view keeps the commander in the stream: it is drawn under its own
+  // tags like any card, with no stack of its own.
+  if (groupBy === "Tag") return groupByTag(cards, tagsOf).filter(g => g.cards.length);
   let groups;
   if (groupBy === "Mana value") groups = groupByManaValue(rest);
-  else if (groupBy === "Tag") groups = groupByTag(rest, tagsOf);
   else if (groupBy === "Color") groups = groupByColor(rest);
   else groups = groupByType(rest, typeOrder);
   groups = groups.filter(g => g.cards.length);
